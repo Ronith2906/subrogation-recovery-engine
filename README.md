@@ -12,7 +12,11 @@ The engine is meant to:
 
 ## Status
 
-This repository is the project home. It currently contains the MIT license and this README. The recovery workflow above is the product intent; the agent pipeline is not in this repository yet.
+This repository started as the concept home for the subrogation thesis — the product intent, the architecture thinking, and the design philosophy. The agent pipeline was built out separately and evolved into a broader system.
+
+**Evolution:** The pipeline, evidence chain, deterministic supervisor, and playbook-driven rule engine from this concept now live in [ai-compliance-engine](https://github.com/Ronith2906/ai-compliance-engine) — a working backend with auth, hash-chained audit trails, machine-evaluable playbook rules, and a replay path that reconstructs any AI decision end to end. Subrogation was the proving ground; the compliance engine is the productized version of that pattern applied to regulated workflows.
+
+This repo remains the project narrative: why subrogation, why reconstructability, and how the thesis grew from one vertical into infrastructure.
 
 ## License
 
