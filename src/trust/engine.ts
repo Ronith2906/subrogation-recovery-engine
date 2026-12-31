@@ -13,6 +13,7 @@
  */
 import { getClaim } from "../lib/claims";
 import { runCase } from "../lib/engine";
+import { getAsOf } from "../lib/format";
 import type { CaseFile, Claim, FactOverlay, Signals } from "../lib/types";
 import { requireRole } from "./auth";
 import type { ChainReport, EvidenceRecord } from "./store";
@@ -168,6 +169,10 @@ function quotesOf(intake: Json, worker: Json): SourceQuote[] {
     });
   }
   return quotes;
+}
+
+function notChecked(): ChainReport {
+  return { valid: false, entriesChecked: 0, genesisHash: null, headSeq: null, headHash: null, firstBadSeq: null, problem: "nothing assessed yet" };
 }
 
 function chainOf(report: Json): ChainReport {
@@ -333,17 +338,28 @@ export class EngineTrustLayer implements TrustLayer {
 
   async getClaimTrust(claimId: string, asOf: string): Promise<ClaimTrustView> {
     if (!getClaim(claimId)) throw new TrustRefusal(404, "That claim is not on this book.");
-    const chain = await this.verifyChain();
     let latest: Json;
     try {
       latest = await this.call(`/claims/${encodeURIComponent(claimId)}/latest`);
     } catch (error) {
       if (error instanceof TrustRefusal && error.status === 404) {
-        return { claimId, asOf, caseFile: null, latest: null, records: [], chain, mode: "engine" };
+        return { claimId, asOf, caseFile: null, latest: null, records: [], chain: notChecked(), mode: "engine" };
       }
       throw error;
     }
     const replay = await this.call(`/replay/${String(latest.document_id)}`);
+    // The desk's system user may only upload, so it checks this claim's own entries
+    // through the replay; a full-chain check is for an auditor's or reviewer's token.
+    const records = list(replay.timeline);
+    const chain: ChainReport = {
+      valid: replay.evidence_valid === true,
+      entriesChecked: records.length,
+      genesisHash: null,
+      headSeq: records.length ? Number(records.at(-1)?.seq) : null,
+      headHash: records.length ? String(records.at(-1)?.entry_hash) : null,
+      firstBadSeq: null,
+      problem: replay.evidence_valid === true ? null : "the engine's replay found a broken or edited entry",
+    };
     const pending = signOffStatusOf(text(replay.document_status)) === "pending";
     return viewFromReplay(claimId, asOf, replay, chain, this.caseFileFor(claimId, asOf, pending));
   }
@@ -356,7 +372,8 @@ export class EngineTrustLayer implements TrustLayer {
     }
     const rationale = request.rationale.trim();
     if (!rationale) throw new TrustRefusal(422, "A rationale is required.");
-    const trust = await this.getClaimTrust(request.claimId, "");
+    const asOf = getAsOf();
+    const trust = await this.getClaimTrust(request.claimId, asOf);
     if (!trust.latest?.ai) throw new TrustRefusal(404, "No assessment is on record for this claim.");
     if (trust.latest.decisionHash !== request.decisionHash) {
       throw new TrustRefusal(409, "decision hash does not match; the file was reassessed after this review opened");
@@ -383,12 +400,11 @@ export class EngineTrustLayer implements TrustLayer {
         reviewerToken,
       );
     }
-    const asOf = trust.asOf;
     return { trust: await this.getClaimTrust(request.claimId, asOf) };
   }
 
-  async verifyChain(): Promise<ChainReport> {
-    return chainOf(await this.call("/verify-chain"));
+  async verifyChain(token?: string): Promise<ChainReport> {
+    return chainOf(await this.call("/verify-chain", {}, token ?? this.token));
   }
 
   async listQueue(token?: string): Promise<QueueItem[]> {

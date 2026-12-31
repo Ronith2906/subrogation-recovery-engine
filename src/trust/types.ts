@@ -117,6 +117,6 @@ export interface TrustLayer {
   decide(request: DecideRequest): Promise<DecideResponse>;
   getClaimTrust(claimId: string, asOf: string): Promise<ClaimTrustView>;
   signOff(request: SignOffRequest): Promise<SignOffResponse>;
-  verifyChain(): Promise<ChainReport>;
+  verifyChain(token?: string): Promise<ChainReport>;
   listQueue(token?: string): Promise<QueueItem[]>;
 }

@@ -153,3 +153,14 @@ test("a reviewer without an engine token cannot sign off", async () => {
     /own compliance engine token/,
   );
 });
+
+test("after sign-off the demand is dated today, not left as a draft", async () => {
+  const { layer } = fakeEngine();
+  await layer.decide({ claimId: "CLM-19550", actor: examiner, asOf: AS_OF });
+  const reviewer = { id: "engine-reviewer", name: "Reviewer", role: "reviewer" as const, engineToken: "rae-token" };
+  const signed = await layer.signOff({
+    claimId: "CLM-19550", actor: reviewer, action: "approve", decisionHash: "sha-1", rationale: "Read the lease",
+  });
+  assert.doesNotMatch(signed.trust.caseFile?.demand?.paragraphs[0] ?? "", /^DRAFT/);
+  assert.equal(signed.trust.caseFile?.decision, "release");
+});
