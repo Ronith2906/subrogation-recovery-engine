@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { AS_OF_LABEL } from "@/lib/format";
+import { AsOfStamp } from "@/components/as-of-stamp";
 
 export function Shell({ children }: { children: ReactNode }) {
   return (
@@ -23,9 +23,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </span>
             </span>
           </Link>
-          <p className="font-mono text-xs text-muted-foreground">
-            Sample book · As of {AS_OF_LABEL}
-          </p>
+          <AsOfStamp />
         </div>
         <div className="h-1 bg-primary" />
       </header>

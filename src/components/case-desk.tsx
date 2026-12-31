@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Shell } from "@/components/shell";
 import { DEMO_CARRIER, DEMO_POLICY, getClaim } from "@/lib/claims";
 import { runCase } from "@/lib/engine";
 import { decisionLabel, longDate, money, score } from "@/lib/format";
@@ -17,7 +16,7 @@ const tone: Record<"release" | "hold" | "close", string> = {
   close: "border-close/30 bg-close/10 text-close",
 };
 
-export function CaseDesk({ id }: { id: string }) {
+export function CaseDesk({ id, asOf }: { id: string; asOf: string }) {
   const base = getClaim(id);
   const [overlay, setOverlay] = useState<FactOverlay>({});
   const [built, setBuilt] = useState(false);
@@ -34,8 +33,14 @@ export function CaseDesk({ id }: { id: string }) {
     };
   }, [base, overlay]);
 
-  const booked = useMemo(() => (base ? runCase(base) : undefined), [base]);
-  const file = useMemo(() => (claim ? runCase(claim) : undefined), [claim]);
+  const booked = useMemo(
+    () => (base ? runCase(base, asOf) : undefined),
+    [base, asOf],
+  );
+  const file = useMemo(
+    () => (claim ? runCase(claim, asOf) : undefined),
+    [claim, asOf],
+  );
 
   useEffect(() => {
     if (!built || runId === 0) return;
@@ -48,9 +53,7 @@ export function CaseDesk({ id }: { id: string }) {
 
   if (!base || !claim || !file || !booked) {
     return (
-      <Shell>
-        <p className="text-sm text-muted-foreground">This file is not on the book.</p>
-      </Shell>
+      <p className="text-sm text-muted-foreground">This file is not on the book.</p>
     );
   }
 
@@ -86,7 +89,11 @@ export function CaseDesk({ id }: { id: string }) {
   const steps = [
     {
       name: "Intake",
-      body: `${money(file.quantum.gross)} indemnity. Loss on ${longDate(claim.lossDate)}. ${file.statuteDays} days on the desk clock.`,
+      body: `${money(file.quantum.gross)} indemnity. Loss on ${longDate(claim.lossDate)}. ${
+        file.lossDateIssue
+          ? "The desk clock cannot run on this date of loss."
+          : `${file.statuteDays} days on the desk clock.`
+      }`,
     },
     {
       name: "Liability",
@@ -94,7 +101,11 @@ export function CaseDesk({ id }: { id: string }) {
     },
     {
       name: "Quantum",
-      body: `Expected ${money(file.quantum.expected)}. Pursuit ${money(file.quantum.pursuit)}. Net ${money(file.quantum.net)}.`,
+      body: `Expected ${money(file.quantum.expected)}. Pursuit ${money(file.quantum.pursuit)}. Net ${money(file.quantum.net)}. ${
+        file.quantum.deductibleApplies
+          ? `Deductible ${money(file.quantum.deductible)} applies. Demand ${money(file.quantum.demandAmount)}, of which ${money(file.quantum.insuredReimbursement)} is owed back to the insured.`
+          : `No deductible applies. Demand ${money(file.quantum.demandAmount)}.`
+      }`,
     },
     {
       name: "Evidence",
@@ -107,7 +118,7 @@ export function CaseDesk({ id }: { id: string }) {
   ];
 
   return (
-    <Shell>
+    <>
       <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
         ← Back to the book
       </Link>
@@ -133,13 +144,23 @@ export function CaseDesk({ id }: { id: string }) {
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <Fact term="Indemnity" value={money(claim.paidIndemnity)} />
             <Fact term="Paid ALAE" value={money(claim.paidAlae)} />
+            <Fact
+              term="Deductible"
+              value={
+                claim.deductibleApplies
+                  ? money(claim.deductibleAmount)
+                  : "Does not apply"
+              }
+            />
             <Fact term="Date of loss" value={longDate(claim.lossDate)} />
             <Fact
               term="Desk clock"
               value={
-                file.expired
-                  ? "Already run"
-                  : `${file.statuteDays} days`
+                file.lossDateIssue
+                  ? "Held — date of loss"
+                  : file.expired
+                    ? "Already run"
+                    : `${file.statuteDays} days`
               }
             />
             <Fact term="Adverse party" value={claim.adverseName ?? "None"} />
@@ -222,6 +243,20 @@ export function CaseDesk({ id }: { id: string }) {
                   ? ` · ${money(file.clearedNet)} if the carrier is recorded`
                   : ""}
               </p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {file.quantum.deductibleApplies
+                  ? `Demo rule: deductible ${money(file.quantum.deductible)} applies. Demand ${money(file.quantum.demandAmount)}. ${money(file.quantum.insuredReimbursement)} of any recovery is owed back to the insured. Not legal advice.`
+                  : `Demo rule: no deductible applies. Demand ${money(file.quantum.demandAmount)}. Not legal advice.`}
+              </p>
+              {file.filingReview && (
+                <p className="mt-2 text-sm">
+                  Fewer than 30 days remain before the lawsuit deadline
+                  {file.statuteDeadline
+                    ? ` of ${longDate(file.statuteDeadline)}`
+                    : ""}
+                  . Flagged for immediate filing or a tolling review.
+                </p>
+              )}
 
               {file.decision === "hold" && !factRecorded && (
                 <div className="mt-4 border border-hold/40 bg-hold/10 p-4">
@@ -294,7 +329,7 @@ export function CaseDesk({ id }: { id: string }) {
           </ol>
         </section>
       )}
-    </Shell>
+    </>
   );
 }
 

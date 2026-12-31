@@ -101,7 +101,11 @@ export function Book({ files, summary }: { files: CaseFile[]; summary: Summary }
                   <p className="font-mono text-sm">{file.claim.id}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {file.claim.line}
-                    {file.urgent ? " · Mail this week" : ""}
+                    {file.filingReview
+                      ? " · File or toll now"
+                      : file.urgent
+                        ? " · Mail this week"
+                        : ""}
                   </p>
                 </div>
                 <div>
@@ -143,13 +147,18 @@ export function Book({ files, summary }: { files: CaseFile[]; summary: Summary }
             <li>Liability is at least 0.80, capped at 0.96.</li>
             <li>Collectability is at least 0.80. A named carrier is 0.92. A name with no carrier is 0.55. No one named is 0.08.</li>
             <li>Net recovery is at least $750 after a pursuit cost of $350 plus 4% of indemnity.</li>
-            <li>The desk clock has not already run. Inside 60 days, a released file is marked mail-this-week.</li>
+            <li>An adverse party is named. A demand is never addressed to an unknown party.</li>
+            <li>Proof of payment is on the file, and so is the evidence behind each liability signal that scored.</li>
+            <li>The date of loss is a real calendar day that is not after the desk clock. The clock defaults to today. Inside 60 days, a released file is marked mail-this-week. Inside 30 days, it is flagged for immediate filing or a tolling review.</li>
           </ul>
           <p>
             If the only thing standing between a file and that rule is the
-            adverse carrier, the desk holds it and says so. Every other miss
-            closes the file. Paid loss-adjustment expense is recorded and is
-            not demanded.
+            adverse carrier, the desk holds it and says so. Missing proof,
+            missing signal evidence, or a bad date of loss also holds the
+            file. Every other miss closes it. Paid loss-adjustment expense is
+            recorded and is not demanded. Demo rule: when a deductible
+            applies, the demand includes it and notes the reimbursement owed
+            to the insured. These figures are desk rules, not legal advice.
           </p>
         </div>
       </details>

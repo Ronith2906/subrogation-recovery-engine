@@ -2,6 +2,8 @@ export type Line = "Auto" | "Property" | "Commercial";
 
 export type Decision = "release" | "hold" | "close";
 
+export type LossDateIssue = "invalid" | "impossible" | "future";
+
 export interface EvidenceItem {
   label: string;
   present: boolean;
@@ -27,6 +29,8 @@ export interface Claim {
   jurisdiction: string;
   paidIndemnity: number;
   paidAlae: number;
+  deductibleApplies: boolean;
+  deductibleAmount: number;
   scene: string;
   notes: string;
   account: string;
@@ -47,17 +51,25 @@ export interface Quantum {
   pursuit: number;
   expected: number;
   net: number;
+  deductibleApplies: boolean;
+  deductible: number;
+  demandAmount: number;
+  insuredReimbursement: number;
 }
 
 export interface CaseFile {
   claim: Claim;
+  asOf: string;
   liabilityScore: number;
   liabilityReasons: string[];
   collectability: number;
   collectabilityReason: string;
   quantum: Quantum;
   statuteDays: number;
+  statuteDeadline: string | null;
+  lossDateIssue: LossDateIssue | null;
   urgent: boolean;
+  filingReview: boolean;
   expired: boolean;
   evidence: EvidenceItem[];
   decision: Decision;

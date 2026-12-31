@@ -13,6 +13,8 @@ export const claims: Claim[] = [
     jurisdiction: "Desk model",
     paidIndemnity: 6420,
     paidAlae: 180,
+    deductibleApplies: true,
+    deductibleAmount: 500,
     scene: "Rear-end on I-880 south, Oakland, in afternoon traffic.",
     account:
       "The insured stopped for traffic. Dana Ruiz, in a 2019 Civic, struck the rear bumper. The highway patrol cited Ruiz for following too closely. Ruiz told the officer she had looked down at a phone. A following driver, Ellen Cho, gave a statement that matches the insured. Photos show a square rear impact and no side damage.",
@@ -50,6 +52,8 @@ export const claims: Claim[] = [
     jurisdiction: "Desk model",
     paidIndemnity: 2150,
     paidAlae: 0,
+    deductibleApplies: true,
+    deductibleAmount: 500,
     scene: "Parking lot on Grand Avenue. A door opened into the insured's left front door.",
     account:
       "Marcus Ellison admitted he opened his door without looking. Police did not respond; it is a private lot. A shopper, Nina Patel, saw the door open into the car. Photos show a door-edge crease and nothing else.",
@@ -86,6 +90,8 @@ export const claims: Claim[] = [
     jurisdiction: "Desk model",
     paidIndemnity: 9860,
     paidAlae: 410,
+    deductibleApplies: true,
+    deductibleAmount: 1000,
     scene: "Market and 4th. The other driver turned left across the insured's path.",
     account:
       "Camille Brooks turned left on a solid red arrow. Police cited her. The insured's statement and a bus-stop witness, Jordan Hale, agree she entered after the arrow. Photos show front-left damage on the insured's car and front-end damage on hers.",
@@ -122,6 +128,8 @@ export const claims: Claim[] = [
     jurisdiction: "Desk model",
     paidIndemnity: 28400,
     paidAlae: 1200,
+    deductibleApplies: true,
+    deductibleAmount: 2500,
     scene: "Grease fire in the fryer line of the tenant, Hearth & Rye.",
     account:
       "Section 12 of the lease requires the tenant to indemnify the landlord for fire from tenant operations. The fire marshal places the origin at the fryer. The tenant's manager told the marshal the suppression system had been tagged out of service for a week.",
@@ -142,6 +150,7 @@ export const claims: Claim[] = [
     evidence: [
       { label: "Lease indemnity", present: true, note: "Section 12." },
       { label: "Fire origin", present: true, note: "Marshal: the fryer." },
+      { label: "Insured statement", present: true, note: "On the file." },
       { label: "Admission", present: true, note: "Suppression tagged out." },
       { label: "Photos", present: true, note: "Fryer line and hood." },
       { label: "Adverse carrier", present: true, note: "Foundry Commercial." },
@@ -157,6 +166,8 @@ export const claims: Claim[] = [
     jurisdiction: "Desk model",
     paidIndemnity: 11400,
     paidAlae: 640,
+    deductibleApplies: true,
+    deductibleAmount: 1000,
     scene: "A supply line under the kitchen sink let go. First-party dwelling.",
     account:
       "Sudden discharge from a failed supply line. The plumber found a corroded nut. The notes, the invoice, and the photos name no contractor, tenant, or product.",
@@ -191,6 +202,8 @@ export const claims: Claim[] = [
     jurisdiction: "Desk model",
     paidIndemnity: 3300,
     paidAlae: 0,
+    deductibleApplies: true,
+    deductibleAmount: 500,
     scene: "Parked car in the Mission, struck overnight.",
     account:
       "The insured found a scrape along the driver side in the morning. There was no note and no plate. A neighbor heard a noise and saw taillights, and nothing else.",

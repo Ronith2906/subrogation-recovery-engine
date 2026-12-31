@@ -1,11 +1,26 @@
-import { AS_OF, longDate, round2 } from "./format";
-import type { CaseFile, Claim, Decision, EvidenceItem, Quantum } from "./types";
+import {
+  getAsOf,
+  isIsoDateFormat,
+  longDate,
+  parseIsoDate,
+  round2,
+} from "./format";
+import type {
+  CaseFile,
+  Claim,
+  Decision,
+  EvidenceItem,
+  LossDateIssue,
+  Quantum,
+  Signals,
+} from "./types";
 
 export const RULE = {
   liabilityFloor: 0.8,
   collectabilityFloor: 0.8,
   netFloor: 750,
   urgencyDays: 60,
+  demandWindowDays: 30,
   pursuitBase: 350,
   pursuitRate: 0.04,
   liabilityCap: 0.96,
@@ -15,24 +30,89 @@ export const RULE = {
   identifiedBase: 0.4,
 } as const;
 
+const SIGNAL_EVIDENCE: { signal: keyof Signals; label: string; missing: string }[] =
+  [
+    { signal: "citation", label: "Citation", missing: "the citation" },
+    { signal: "impactConsistent", label: "Photos", missing: "the photos" },
+    {
+      signal: "insuredStatement",
+      label: "Insured statement",
+      missing: "the insured statement",
+    },
+    { signal: "adverseAdmission", label: "Admission", missing: "the admission" },
+    { signal: "witness", label: "Witness", missing: "the witness statement" },
+    {
+      signal: "contractualIndemnity",
+      label: "Lease indemnity",
+      missing: "the lease indemnity",
+    },
+  ];
+
 function utcNoon(iso: string): number {
-  return Date.parse(`${iso}T12:00:00Z`);
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return Number.NaN;
+  return Date.UTC(parsed.year, parsed.month - 1, parsed.day, 12);
 }
 
-export function statuteDays(claim: Claim, asOf = AS_OF): number {
-  const deadline = new Date(utcNoon(claim.lossDate));
-  deadline.setUTCFullYear(deadline.getUTCFullYear() + claim.statuteYears);
-  return Math.round((deadline.getTime() - utcNoon(asOf)) / 86_400_000);
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0, 12)).getUTCDate();
+}
+
+function isoFromUtc(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export function lossDateIssue(
+  lossDate: string,
+  asOf = getAsOf(),
+): LossDateIssue | null {
+  if (!isIsoDateFormat(lossDate)) return "invalid";
+  const loss = parseIsoDate(lossDate);
+  if (!loss) return "impossible";
+  const clock = parseIsoDate(asOf);
+  if (!clock) return "invalid";
+  const lossMs = Date.UTC(loss.year, loss.month - 1, loss.day, 12);
+  const asOfMs = Date.UTC(clock.year, clock.month - 1, clock.day, 12);
+  if (lossMs > asOfMs) return "future";
+  return null;
+}
+
+export function lossDateHoldReason(issue: LossDateIssue, lossDate: string): string {
+  if (issue === "invalid") {
+    return `The date of loss "${lossDate}" is not a valid YYYY-MM-DD date.`;
+  }
+  if (issue === "impossible") {
+    return `The date of loss ${lossDate} is not a real calendar day.`;
+  }
+  return `The date of loss ${lossDate} is after the desk clock.`;
+}
+
+export function statuteDeadlineIso(claim: Claim): string | null {
+  const loss = parseIsoDate(claim.lossDate);
+  if (!loss) return null;
+  const year = loss.year + claim.statuteYears;
+  const day = Math.min(loss.day, daysInMonth(year, loss.month));
+  return isoFromUtc(Date.UTC(year, loss.month - 1, day, 12));
+}
+
+export function statuteDays(claim: Claim, asOf = getAsOf()): number {
+  if (lossDateIssue(claim.lossDate, asOf)) return Number.NaN;
+  const deadline = statuteDeadlineIso(claim);
+  if (!deadline) return Number.NaN;
+  return Math.round((utcNoon(deadline) - utcNoon(asOf)) / 86_400_000);
 }
 
 export function liabilityOf(claim: Claim): { score: number; reasons: string[] } {
-  if (!claim.adverseName && !claim.signals.contractualIndemnity) {
-    return {
-      score: RULE.unknownParty,
-      reasons: [
-        "No adverse party is on the file. Liability stays at 0.08 until someone is named.",
-      ],
-    };
+  if (!claim.adverseName) {
+    const reasons = [
+      "No adverse party is named on the file. Liability stays at 0.08 until someone is named.",
+    ];
+    if (claim.signals.contractualIndemnity) {
+      reasons.push(
+        "A written indemnity is on the file, but it does not identify who must pay. The desk does not treat the adverse party as identified.",
+      );
+    }
+    return { score: RULE.unknownParty, reasons };
   }
 
   let score = RULE.identifiedBase;
@@ -87,21 +167,27 @@ export function liabilityOf(claim: Claim): { score: number; reasons: string[] } 
 }
 
 export function collectabilityOf(claim: Claim): { rate: number; reason: string } {
+  if (!claim.adverseName) {
+    if (claim.adverseCarrier) {
+      return {
+        rate: RULE.unknownParty,
+        reason: `${claim.adverseCarrier} is listed, but no adverse party is named. Collectability is 0.08.`,
+      };
+    }
+    return {
+      rate: RULE.unknownParty,
+      reason: "No one is named to collect from. Collectability is 0.08.",
+    };
+  }
   if (claim.adverseCarrier) {
     return {
       rate: RULE.knownCarrier,
       reason: `${claim.adverseCarrier} is on the file. A named carrier collects at 0.92.`,
     };
   }
-  if (claim.adverseName) {
-    return {
-      rate: RULE.namedParty,
-      reason: `${claim.adverseName} is named, and the carrier is not. Collectability stays at 0.55.`,
-    };
-  }
   return {
-    rate: RULE.unknownParty,
-    reason: "No one is named to collect from. Collectability is 0.08.",
+    rate: RULE.namedParty,
+    reason: `${claim.adverseName} is named, and the carrier is not. Collectability stays at 0.55.`,
   };
 }
 
@@ -113,11 +199,17 @@ export function quantumOf(
   const gross = round2(claim.paidIndemnity);
   const pursuit = round2(RULE.pursuitBase + gross * RULE.pursuitRate);
   const expected = round2(gross * liability * collectability);
+  const deductibleApplies = Boolean(claim.deductibleApplies);
+  const deductible = deductibleApplies ? round2(claim.deductibleAmount) : 0;
   return {
     gross,
     pursuit,
     expected,
     net: round2(expected - pursuit),
+    deductibleApplies,
+    deductible,
+    demandAmount: round2(gross + deductible),
+    insuredReimbursement: deductible,
   };
 }
 
@@ -130,15 +222,41 @@ function evidenceOf(claim: Claim): EvidenceItem[] {
   });
 }
 
+function evidencePresent(items: EvidenceItem[], label: string): boolean {
+  return items.some((item) => item.label === label && item.present);
+}
+
+export function missingSupport(claim: Claim): string[] {
+  const items = evidenceOf(claim);
+  const missing: string[] = [];
+  if (!evidencePresent(items, "Proof of payment")) {
+    missing.push("proof of payment");
+  }
+  for (const rule of SIGNAL_EVIDENCE) {
+    if (claim.signals[rule.signal] && !evidencePresent(items, rule.label)) {
+      missing.push(rule.missing);
+    }
+  }
+  return missing;
+}
+
 function failuresOf(
+  claim: Claim,
   liability: number,
   collectability: number,
   net: number,
   days: number,
+  dateIssue: LossDateIssue | null,
+  missing: string[],
 ): string[] {
   const failures: string[] = [];
-  if (days < 0) {
+  if (dateIssue) {
+    failures.push(lossDateHoldReason(dateIssue, claim.lossDate));
+  } else if (days < 0) {
     failures.push("The statute on this desk model has already run.");
+  }
+  if (!claim.adverseName) {
+    failures.push("No adverse party is named. The desk will not release this file.");
   }
   if (liability < RULE.liabilityFloor) {
     failures.push(
@@ -155,11 +273,17 @@ function failuresOf(
       `Net recovery is under the $${RULE.netFloor} pursuit floor.`,
     );
   }
+  if (missing.length > 0) {
+    failures.push(
+      `The file is missing ${missing.join(", ")}. The desk will not release without that support.`,
+    );
+  }
   return failures;
 }
 
 function clears(liability: number, collectability: number, net: number, days: number) {
   return (
+    Number.isFinite(days) &&
     days >= 0 &&
     liability >= RULE.liabilityFloor &&
     collectability >= RULE.collectabilityFloor &&
@@ -179,16 +303,27 @@ function demandFor(
   quantum: Quantum,
   decision: Decision,
   holdFact: string | null,
+  deadline: string | null,
+  filingReview: boolean,
 ): CaseFile["demand"] {
   if (decision === "close") return null;
 
   const carrier = claim.adverseCarrier ?? "Adverse carrier — not on file";
-  const party = claim.adverseName ?? "Unknown party";
+  const party = claim.adverseName ?? "Adverse party — not named";
   const policy = claim.adversePolicy ?? "not on file";
   const stamp =
     decision === "hold"
-      ? `DRAFT. Do not send. This letter is waiting on one fact: ${holdFact}.`
+      ? `DRAFT. Do not send. This letter is waiting on: ${holdFact}.`
       : "Draft for an examiner to send. Nothing in this letter has been mailed.";
+
+  const deductibleLine = quantum.deductibleApplies
+    ? `Demo rule: the insured's deductible of ${usd(quantum.deductible)} applies. The demand includes that deductible, and ${usd(quantum.insuredReimbursement)} of any recovery is owed back to the insured. These figures are desk rules, not legal advice.`
+    : "Demo rule: no deductible applies on this file. The demand is the paid indemnity only. These figures are desk rules, not legal advice.";
+
+  const paymentLine =
+    filingReview && deadline
+      ? `Fewer than ${RULE.demandWindowDays} days remain before the lawsuit deadline of ${longDate(deadline)}. We demand payment of ${usd(quantum.demandAmount)} by ${longDate(deadline)}. This file is flagged for immediate filing or a tolling review. Direct the response to the examiner on ${claim.id}.`
+      : `We demand payment of ${usd(quantum.demandAmount)} within ${RULE.demandWindowDays} days. Direct the response to the examiner on ${claim.id}.`;
 
   return {
     title: `${claim.id} — demand`,
@@ -197,8 +332,9 @@ function demandFor(
       `${carrier}\nRe: ${party}`,
       `Our insured: ${claim.insured}\nDate of loss: ${longDate(claim.lossDate)}\nOur claim: ${claim.id}\nYour policy: ${policy}`,
       `We paid ${usd(quantum.gross)} in indemnity on this loss. Paid loss-adjustment expense is on the file and is not part of this demand.`,
+      deductibleLine,
       claim.account,
-      `We demand payment of ${usd(quantum.gross)} within 30 days. Direct the response to the examiner on ${claim.id}.`,
+      paymentLine,
       "Prepared by the recovery desk. An examiner sends it, or it does not go.",
     ],
   };
@@ -219,6 +355,8 @@ function auditFor(
   days: number,
   decision: Decision,
   holdFact: string | null,
+  asOf: string,
+  filingReview: boolean,
 ): CaseFile["audit"] {
   const gate =
     decision === "release"
@@ -227,10 +365,14 @@ function auditFor(
         ? `Gate held the file. Missing fact: ${holdFact}.`
         : "Gate closed the file. No demand will be drafted for sending.";
 
-  return [
+  const clock = Number.isFinite(days)
+    ? `${days} days on the desk clock as of ${asOf}.`
+    : `Desk clock as of ${asOf} cannot run on this date of loss.`;
+
+  const events: CaseFile["audit"] = [
     {
       time: "09:14:02",
-      text: `Intake read ${claim.id}. Indemnity ${usd(quantum.gross)}. ${days} days on the desk clock.`,
+      text: `Intake read ${claim.id}. Indemnity ${usd(quantum.gross)}. ${clock}`,
     },
     {
       time: "09:14:03",
@@ -242,25 +384,65 @@ function auditFor(
     },
     {
       time: "09:14:05",
-      text: `Net recovery ${usd(quantum.net)}. The pursuit floor is ${usd(RULE.netFloor)}.`,
+      text: `Net recovery ${usd(quantum.net)}. The pursuit floor is ${usd(RULE.netFloor)}. Demand amount ${usd(quantum.demandAmount)}${quantum.deductibleApplies ? `, including a ${usd(quantum.deductible)} deductible owed back to the insured` : ""}.`,
     },
-    { time: "09:14:06", text: gate },
   ];
+
+  if (filingReview) {
+    events.push({
+      time: "09:14:06",
+      text: "Fewer than 30 days remain before the lawsuit deadline. Flagged for immediate filing or a tolling review.",
+    });
+    events.push({ time: "09:14:07", text: gate });
+  } else {
+    events.push({ time: "09:14:06", text: gate });
+  }
+
+  return events;
 }
 
-export function runCase(claim: Claim): CaseFile {
+function joinFacts(facts: string[]): string {
+  if (facts.length === 1) return facts[0];
+  if (facts.length === 2) return `${facts[0]} and ${facts[1]}`;
+  return `${facts.slice(0, -1).join(", ")}, and ${facts[facts.length - 1]}`;
+}
+
+export function runCase(claim: Claim, asOf = getAsOf()): CaseFile {
+  const dateIssue = lossDateIssue(claim.lossDate, asOf);
   const liability = liabilityOf(claim);
   const collected = collectabilityOf(claim);
   const quantum = quantumOf(claim, liability.score, collected.rate);
-  const days = statuteDays(claim);
-  const expired = days < 0;
-  const passed = clears(liability.score, collected.rate, quantum.net, days);
+  const days = statuteDays(claim, asOf);
+  const deadline = dateIssue ? null : statuteDeadlineIso(claim);
+  const expired = Number.isFinite(days) && days < 0;
+  const missing = missingSupport(claim);
+  const named = Boolean(claim.adverseName);
+  const scoredClear = clears(
+    liability.score,
+    collected.rate,
+    quantum.net,
+    days,
+  );
+  const supportClear = missing.length === 0 && named && !dateIssue;
+  const passed = scoredClear && supportClear;
 
   let decision: Decision = passed ? "release" : "close";
   let holdFact: string | null = null;
   let clearedNet: number | null = null;
 
-  if (!passed && claim.adverseName && !claim.adverseCarrier && !expired) {
+  if (dateIssue) {
+    decision = "hold";
+    holdFact = lossDateHoldReason(dateIssue, claim.lossDate);
+  } else if (!passed && scoredClear && missing.length > 0 && named) {
+    decision = "hold";
+    holdFact = joinFacts(missing);
+  } else if (
+    !passed &&
+    named &&
+    !claim.adverseCarrier &&
+    !expired &&
+    Number.isFinite(days)
+  ) {
     const nextClaim = withCarrier(claim);
     const nextLiability = liabilityOf(nextClaim);
     const nextCollected = collectabilityOf(nextClaim);
@@ -269,48 +451,79 @@ export function runCase(claim: Claim): CaseFile {
       nextLiability.score,
       nextCollected.rate,
     );
+    const nextMissing = missingSupport(nextClaim);
     if (
       clears(nextLiability.score, nextCollected.rate, nextQuantum.net, days)
     ) {
       decision = "hold";
-      holdFact = "the adverse carrier";
       clearedNet = nextQuantum.net;
+      holdFact =
+        nextMissing.length > 0
+          ? joinFacts(["the adverse carrier", ...nextMissing])
+          : "the adverse carrier";
     }
+  } else if (!passed && scoredClear && !named) {
+    decision = "close";
   }
 
   const failures = passed
     ? []
-    : failuresOf(liability.score, collected.rate, quantum.net, days);
+    : failuresOf(
+        claim,
+        liability.score,
+        collected.rate,
+        quantum.net,
+        days,
+        dateIssue,
+        missing,
+      );
 
-  const urgent = decision === "release" && days <= RULE.urgencyDays;
+  const filingReview =
+    decision !== "close" &&
+    Number.isFinite(days) &&
+    days >= 0 &&
+    days < RULE.demandWindowDays;
+  const urgent = decision === "release" && Number.isFinite(days) && days <= RULE.urgencyDays;
 
   const headline =
     decision === "release"
-      ? urgent
-        ? "Release. Mail it this week."
-        : "Release. An examiner may send."
+      ? filingReview
+        ? "Release. File or toll now."
+        : urgent
+          ? "Release. Mail it this week."
+          : "Release. An examiner may send."
       : decision === "hold"
-        ? "Hold. One fact moves this file."
+        ? dateIssue
+          ? "Hold. The date of loss cannot be used."
+          : "Hold. One fact moves this file."
         : "Close. Do not pursue.";
 
   const rationale =
     decision === "release"
-      ? urgent
-        ? "The file clears the desk rule, and the clock is inside 60 days. The demand is ready. It has not been sent."
-        : "The file clears the desk rule. Liability, collectability, and net recovery are all over the line. The demand is ready. It has not been sent."
+      ? filingReview
+        ? "The file clears the desk rule, and fewer than 30 days remain before the lawsuit deadline. File or seek a tolling review now. The demand uses that real deadline. It has not been sent."
+        : urgent
+          ? "The file clears the desk rule, and the clock is inside 60 days. The demand is ready. It has not been sent."
+          : "The file clears the desk rule. Liability, collectability, net recovery, a named adverse party, and the supporting evidence are all over the line. The demand is ready. It has not been sent."
       : decision === "hold"
-        ? "Do not send. The carrier is the one missing fact, and putting it on the file clears the rule. The draft is for the examiner to read, not to mail."
+        ? dateIssue
+          ? `${holdFact} The desk holds the file until the date of loss is a real past or present calendar day.`
+          : `Do not send. The desk is waiting on ${holdFact}. The draft is for the examiner to read, not to mail.`
         : "Do not pursue. A demand on this file would overstate what the desk can support.";
 
   return {
     claim,
+    asOf,
     liabilityScore: liability.score,
     liabilityReasons: liability.reasons,
     collectability: collected.rate,
     collectabilityReason: collected.reason,
     quantum,
     statuteDays: days,
+    statuteDeadline: deadline,
+    lossDateIssue: dateIssue,
     urgent,
+    filingReview,
     expired,
     evidence: evidenceOf(claim),
     decision,
@@ -319,7 +532,14 @@ export function runCase(claim: Claim): CaseFile {
     failures,
     holdFact,
     clearedNet,
-    demand: demandFor(claim, quantum, decision, holdFact),
+    demand: demandFor(
+      claim,
+      quantum,
+      decision,
+      holdFact,
+      deadline,
+      filingReview,
+    ),
     audit: auditFor(
       claim,
       liability.score,
@@ -328,6 +548,8 @@ export function runCase(claim: Claim): CaseFile {
       days,
       decision,
       holdFact,
+      asOf,
+      filingReview,
     ),
   };
 }
