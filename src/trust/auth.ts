@@ -24,6 +24,10 @@ export function actorFromToken(token: string | null | undefined): TrustActor {
   if (token === examinerToken()) {
     return { id: "examiner", name: "Desk Examiner", role: "examiner" };
   }
+  if (process.env.COMPLIANCE_ENGINE_URL && process.env.COMPLIANCE_ENGINE_TOKEN) {
+    // The compliance engine knows its reviewers; it checks this token on every sign-off.
+    return { id: "engine-reviewer", name: "Compliance engine reviewer", role: "reviewer", engineToken: token };
+  }
   if (token === reviewerToken()) {
     return { id: "reviewer", name: "Desk Reviewer", role: "reviewer" };
   }

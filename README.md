@@ -69,6 +69,24 @@ The desk uses `demo-examiner` when you choose **Build the case**. On a queued fi
 curl -s http://127.0.0.1:4177/api/trust/verify-chain
 ```
 
+### Using ai-compliance-engine as the trust layer
+
+Set two variables and the desk sends every **Build the case** to [ai-compliance-engine](https://github.com/Ronith2906/ai-compliance-engine) instead of the local log:
+
+```bash
+COMPLIANCE_ENGINE_URL=http://127.0.0.1:8000 \
+COMPLIANCE_ENGINE_TOKEN=<the desk's system token> \
+npm run dev
+```
+
+Create that token in the engine with `python -m app.users add "Recovery Desk feed" --system --can upload --can audit --by ... --reason ...`, and run `python -m app.playbook.seed` there for the subrogation rules.
+
+- The desk still scores the file and proposes release, hold or close.
+- The engine's AI reads the claim notes and must quote a sentence for every liability signal, the adverse party and the proof of payment. Quotes that are not in the notes are dropped.
+- Fixed playbook rules (no AI) decide: a signal the desk scored but the AI could not quote, a missing adverse party or payment quote, fewer than 30 days to the deadline, or a net recovery of $10,000 or more sends the release to a named Recovery Examiner or Claims Manager.
+- The trust panel shows the AI's quotes, the rules that fired and the engine's replay. Reviewers sign off with their own engine token, bound to the hash of the exact file assessed.
+- Without an API key in the engine, every file goes to a person as "could not verify".
+
 ## Original concept
 
 This section preserves the original thesis narrative that this repository started with.
