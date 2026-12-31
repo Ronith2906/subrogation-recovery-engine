@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# live evidence chain (local demo log; do not commit)
+/data/evidence.jsonl
+/data/*.jsonl
