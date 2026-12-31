@@ -8,6 +8,7 @@ export interface EvidenceItem {
   label: string;
   present: boolean;
   note: string;
+  quote?: string;
 }
 
 export interface Signals {

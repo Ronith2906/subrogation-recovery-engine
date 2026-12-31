@@ -5,10 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { TrustPanel } from "@/components/trust-panel";
 import { DEMO_CARRIER, DEMO_POLICY, getClaim } from "@/lib/claims";
-import { runCase } from "@/lib/engine";
 import { decisionLabel, longDate, money, score } from "@/lib/format";
-import type { FactOverlay } from "@/lib/types";
+import type { CaseFile, FactOverlay } from "@/lib/types";
+import type { ClaimTrustView } from "@/trust/types";
 
 const tone: Record<"release" | "hold" | "close", string> = {
   release: "border-release/40 bg-release/10 text-release",
@@ -16,13 +17,24 @@ const tone: Record<"release" | "hold" | "close", string> = {
   close: "border-close/30 bg-close/10 text-close",
 };
 
-export function CaseDesk({ id, asOf }: { id: string; asOf: string }) {
+export function CaseDesk({
+  id,
+  asOf,
+  booked,
+}: {
+  id: string;
+  asOf: string;
+  booked: CaseFile;
+}) {
   const base = getClaim(id);
   const [overlay, setOverlay] = useState<FactOverlay>({});
   const [built, setBuilt] = useState(false);
   const [step, setStep] = useState(0);
   const [runId, setRunId] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [serverFile, setServerFile] = useState<CaseFile | null>(null);
+  const [trust, setTrust] = useState<ClaimTrustView | null>(null);
+  const [deskError, setDeskError] = useState<string | null>(null);
 
   const claim = useMemo(() => {
     if (!base) return undefined;
@@ -33,14 +45,20 @@ export function CaseDesk({ id, asOf }: { id: string; asOf: string }) {
     };
   }, [base, overlay]);
 
-  const booked = useMemo(
-    () => (base ? runCase(base, asOf) : undefined),
-    [base, asOf],
-  );
-  const file = useMemo(
-    () => (claim ? runCase(claim, asOf) : undefined),
-    [claim, asOf],
-  );
+  const file = serverFile ?? booked;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/trust/claims/${id}`)
+      .then((response) => response.json())
+      .then((body: ClaimTrustView) => {
+        if (!cancelled && body.claimId === id) setTrust(body);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   useEffect(() => {
     if (!built || runId === 0) return;
@@ -57,21 +75,46 @@ export function CaseDesk({ id, asOf }: { id: string; asOf: string }) {
     );
   }
 
-  function play() {
+  async function play(nextOverlay: FactOverlay = overlay) {
     setCopied(false);
     setBuilt(true);
     setStep(0);
-    setRunId((current) => current + 1);
+    setDeskError(null);
+    try {
+      const response = await fetch(`/api/trust/claims/${id}/decide`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer demo-examiner",
+        },
+        body: JSON.stringify({ overlay: nextOverlay }),
+      });
+      const body = (await response.json()) as {
+        error?: string;
+        caseFile?: CaseFile;
+        trust?: ClaimTrustView;
+      };
+      if (!response.ok || !body.caseFile || !body.trust) {
+        setDeskError(body.error ?? "The desk could not score this file.");
+        return;
+      }
+      setServerFile(body.caseFile);
+      setTrust(body.trust);
+      setRunId((current) => current + 1);
+    } catch {
+      setDeskError("The desk could not score this file.");
+    }
   }
 
   function recordCarrier() {
-    setOverlay({ adverseCarrier: DEMO_CARRIER, adversePolicy: DEMO_POLICY });
-    play();
+    const next = { adverseCarrier: DEMO_CARRIER, adversePolicy: DEMO_POLICY };
+    setOverlay(next);
+    void play(next);
   }
 
   function clearFact() {
     setOverlay({});
-    play();
+    void play({});
   }
 
   const letter = file.demand?.paragraphs.join("\n\n") ?? "";
@@ -178,7 +221,7 @@ export function CaseDesk({ id, asOf }: { id: string; asOf: string }) {
                     {item.label}
                   </span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {item.note}
+                    {item.quote ?? item.note}
                   </span>
                 </span>
                 <span className="font-mono text-[11px] tracking-wide uppercase">
@@ -192,10 +235,16 @@ export function CaseDesk({ id, asOf }: { id: string; asOf: string }) {
         <section className="border border-border bg-card p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="font-heading text-xl">The desk</h2>
-            <Button type="button" onClick={play} size="lg" className="h-10 px-4">
+            <Button type="button" onClick={() => void play()} size="lg" className="h-10 px-4">
               {built ? "Build it again" : "Build the case"}
             </Button>
           </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Desk clock {asOf}. Scores are computed on the server.
+          </p>
+          {deskError && (
+            <p className="mt-2 text-sm text-destructive">{deskError}</p>
+          )}
 
           {!built ? (
             <p className="mt-6 text-sm leading-6 text-muted-foreground">
@@ -314,6 +363,17 @@ export function CaseDesk({ id, asOf }: { id: string; asOf: string }) {
             The desk will not draft a letter that overstates this file.
           </p>
         </section>
+      )}
+
+      {(step >= 5 || trust?.latest) && (
+        <TrustPanel
+          claimId={id}
+          trust={trust}
+          onChanged={(next) => {
+            setTrust(next);
+            if (next.caseFile) setServerFile(next.caseFile);
+          }}
+        />
       )}
 
       {step >= 5 && (

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { CaseDesk } from "@/components/case-desk";
 import { Shell } from "@/components/shell";
 import { claims, getClaim } from "@/lib/claims";
+import { runCase } from "@/lib/engine";
 import { getAsOf } from "@/lib/format";
 
 export function generateStaticParams() {
@@ -30,11 +31,13 @@ export default function ClaimPage({
 
 async function ClaimFile({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!getClaim(id)) notFound();
+  const claim = getClaim(id);
+  if (!claim) notFound();
   await connection();
+  const asOf = getAsOf();
   return (
     <Shell>
-      <CaseDesk id={id} asOf={getAsOf()} />
+      <CaseDesk id={id} asOf={asOf} booked={runCase(claim, asOf)} />
     </Shell>
   );
 }
