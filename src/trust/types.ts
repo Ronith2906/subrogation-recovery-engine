@@ -1,0 +1,104 @@
+import type { CaseFile, Decision, FactOverlay } from "../lib/types";
+import type { ChainReport, EvidenceRecord } from "./store";
+import type { SupervisorCheck } from "./supervisor";
+
+export type TrustRole = "examiner" | "reviewer";
+
+export interface TrustActor {
+  id: string;
+  name: string;
+  role: TrustRole;
+}
+
+export type SignOffStatus =
+  | "not_required"
+  | "pending"
+  | "approved"
+  | "rejected";
+
+export interface SourceQuote {
+  label: string;
+  present: boolean;
+  quote: string;
+}
+
+export interface TrustDecisionView {
+  claimId: string;
+  decision: Decision;
+  decisionHash: string;
+  seq: number;
+  ruleVersion: string;
+  supervisorVersion: string;
+  supervisorPassed: boolean;
+  checks: SupervisorCheck[];
+  sourceQuotes: SourceQuote[];
+  requiresSignOff: boolean;
+  signOffReasons: string[];
+  signOffStatus: SignOffStatus;
+  builtBy: TrustActor;
+  signedBy: TrustActor | null;
+  signedAt: string | null;
+  rationale: string | null;
+  final: boolean;
+  createdAt: string;
+}
+
+export interface ClaimTrustView {
+  claimId: string;
+  asOf: string;
+  caseFile: CaseFile | null;
+  latest: TrustDecisionView | null;
+  records: EvidenceRecord[];
+  chain: ChainReport;
+}
+
+export interface DecideRequest {
+  claimId: string;
+  overlay?: FactOverlay;
+  actor: TrustActor;
+  asOf: string;
+}
+
+export interface DecideResponse {
+  caseFile: CaseFile;
+  trust: ClaimTrustView;
+}
+
+export interface SignOffRequest {
+  claimId: string;
+  actor: TrustActor;
+  action: "approve" | "reject";
+  decisionHash: string;
+  rationale: string;
+}
+
+export interface SignOffResponse {
+  trust: ClaimTrustView;
+}
+
+export interface QueueItem {
+  claimId: string;
+  decision: Decision;
+  decisionHash: string;
+  signOffReasons: string[];
+  builtBy: TrustActor;
+  createdAt: string;
+}
+
+export class TrustRefusal extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "TrustRefusal";
+    this.status = status;
+  }
+}
+
+/** Typed boundary the domain and UI call. Swap LocalTrustLayer for an HTTP client later. */
+export interface TrustLayer {
+  decide(request: DecideRequest): Promise<DecideResponse>;
+  getClaimTrust(claimId: string, asOf: string): Promise<ClaimTrustView>;
+  signOff(request: SignOffRequest): Promise<SignOffResponse>;
+  verifyChain(): Promise<ChainReport>;
+  listQueue(): Promise<QueueItem[]>;
+}

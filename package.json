@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 4177 -H 127.0.0.1",
     "lint": "eslint",
-    "test": "tsx --test src/lib/engine.test.ts"
+    "test": "tsx --test src/lib/engine.test.ts src/trust/*.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
