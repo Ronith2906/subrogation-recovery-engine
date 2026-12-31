@@ -1,5 +1,36 @@
 # Subrogation Recovery Engine
 
+## Recovery Desk
+
+This repository now contains the working Recovery Desk codebase.
+
+A subrogation desk for a paid claim file. It prices the pursuit, drafts a demand an examiner can send, or refuses the file. The sample book is six fictional claims. Nothing is mailed.
+
+Carriers leave recovery dollars behind because a closed file needs another afternoon. This desk does that afternoon, and it will not send a case it cannot support.
+
+### Walk the book
+
+1. Open the book. Three files are ready to demand, one is a single fact away, and two should stay closed.
+2. Open **CLM-18442** and choose **Build the case**. Read the demand.
+3. Open **CLM-19007**. The gate holds it. Record the carrier and watch the same rule release the file.
+4. Open **CLM-17690**. A burst pipe with no adverse party is closed, and no letter is drafted.
+
+The rule is on the book: liability at least 0.80, collectability at least 0.80, net at least $750 after a pursuit cost of $350 plus 4% of indemnity, and a desk clock that has not already run. A named carrier collects at 0.92. A name with no carrier stays at 0.55. Those figures are demo rules, not the statute of any state and not a coverage opinion.
+
+### Run it locally
+
+```bash
+npm install
+npm test
+npm run dev
+```
+
+The desk serves at [http://127.0.0.1:4177](http://127.0.0.1:4177).
+
+## Original concept
+
+This section preserves the original thesis narrative that this repository started with.
+
 A multi-agent system for property and casualty insurers. It looks for money left on the table in subrogation: claims that can still be recovered from the party who should have paid.
 
 The engine is meant to:
@@ -10,7 +41,7 @@ The engine is meant to:
 - Hold the draft behind a confidence gate
 - Keep an audit trail of what was decided and why
 
-## Status
+#### Status
 
 This repository started as the concept home for the subrogation thesis — the product intent, the architecture thinking, and the design philosophy. The agent pipeline was built out separately and evolved into a broader system.
 
