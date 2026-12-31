@@ -35,6 +35,40 @@ RECOVERY_DESK_DEMO_CLOCK=1 npm run dev
 
 The desk serves at [http://127.0.0.1:4177](http://127.0.0.1:4177).
 
+### Trust layer
+
+Recovery Desk remains the domain layer: scoring, demand letters, and release gates. The trust layer is a separate module behind server API routes. The browser cannot submit its own scores. Build the case posts only the claim id and an optional carrier overlay; the server loads the sample file, runs the desk, runs the supervisor, and writes the evidence record.
+
+The trust layer currently uses a local hash-chained JSONL log at `data/evidence.jsonl`. That file is gitignored. The typed `TrustLayer` interface is the swap point for [ai-compliance-engine](https://github.com/Ronith2906/ai-compliance-engine) later:
+
+| Recovery Desk trust layer | ai-compliance-engine |
+| --- | --- |
+| `src/trust/store.ts` hash chain, canonical JSON, refused floats | `app/evidence/store.py` |
+| `src/trust/supervisor.ts` versioned non-LLM checks | `app/supervisor/engine.py` and playbook rule versions |
+| `POST /api/trust/claims/:id/sign-off` bound to the decision hash | `POST /decisions/{id}` bound to `document_sha256` |
+| `GET /api/trust/verify-chain` | `GET /verify-chain` |
+| claim evidence records | `GET /replay/{document_id}` |
+
+A later HTTP client can implement the same `TrustLayer` interface and call those routes without changing the desk scoring code.
+
+Supervisor checks, each pass or fail with a reason, reuse the desk gate helpers: proof of payment, liability-signal evidence, named adverse party, valid loss date, and a deadline that has not run. Rule versions are `recovery-desk.rules.v2` and `recovery-desk.supervisor.v1`.
+
+A release that is high-value or flagged goes to the review queue and is not final until a reviewer signs off. The default high-value threshold is net recovery of $10,000, configurable with `RECOVERY_DESK_HIGH_VALUE_NET`. CLM-20115 is flagged because the clock is inside 60 days, and as of December 31, 2026 it also carries the file-or-toll flag. CLM-19550 is high-value. CLM-18442 can release without sign-off.
+
+Demo tokens, override with env:
+
+```bash
+# examiner builds the case; reviewer signs off
+# RECOVERY_DESK_EXAMINER_TOKEN=demo-examiner
+# RECOVERY_DESK_REVIEWER_TOKEN=demo-reviewer
+```
+
+The desk uses `demo-examiner` when you choose **Build the case**. On a queued file, open the trust panel, keep or paste `demo-reviewer`, and approve or reject. The actor who built the case cannot approve it. Approvals are bound to the hash of the exact decision record; rebuild the case and the old hash is stale.
+
+```bash
+curl -s http://127.0.0.1:4177/api/trust/verify-chain
+```
+
 ## Original concept
 
 This section preserves the original thesis narrative that this repository started with.
