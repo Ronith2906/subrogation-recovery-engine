@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { trustCall } from "@/lib/browser-log";
 import type { ClaimTrustView } from "@/trust/types";
 
 export function TrustPanel({
@@ -28,20 +29,12 @@ export function TrustPanel({
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/api/trust/claims/${claimId}/sign-off`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          action,
-          decisionHash: latest.decisionHash,
-          rationale,
-        }),
-      });
-      const body = (await response.json()) as { error?: string; trust?: ClaimTrustView };
-      if (!response.ok || !body.trust) {
+      const { ok, body } = await trustCall<{ trust?: ClaimTrustView }>(
+        `/api/trust/claims/${claimId}/sign-off`,
+        { action, decisionHash: latest.decisionHash, rationale },
+        { authorization: `Bearer ${token}` },
+      );
+      if (!ok || !body.trust) {
         setError(body.error ?? "Sign-off failed.");
         return;
       }

@@ -1,8 +1,10 @@
 import { connection } from "next/server";
 import { getAsOf } from "../lib/format";
 import { actorFromToken, bearerToken } from "./auth";
+import { BrowserLogRefusal, browserLayer, browserLogEnabled } from "./browser";
 import { getTrustLayer } from "./local";
-import { TrustRefusal, type TrustActor } from "./types";
+import type { EvidenceRecord } from "./store";
+import { TrustRefusal, type TrustActor, type TrustLayer } from "./types";
 
 export async function trustRequest(): Promise<{
   asOf: string;
@@ -12,11 +14,35 @@ export async function trustRequest(): Promise<{
   return { asOf: getAsOf(), layer: getTrustLayer() };
 }
 
+/**
+ * Like trustRequest, but in browser mode the layer runs on the log the browser
+ * sent in body.records, and browserLog() gives the updated log to send back.
+ */
+export async function trustRequestWithLog(body: Record<string, unknown>): Promise<{
+  asOf: string;
+  layer: TrustLayer;
+  browserLog: () => EvidenceRecord[] | undefined;
+}> {
+  await connection();
+  const asOf = getAsOf();
+  if (!browserLogEnabled()) {
+    return { asOf, layer: getTrustLayer(), browserLog: () => undefined };
+  }
+  const { layer, store } = browserLayer(body.records);
+  return { asOf, layer, browserLog: () => store.snapshot() };
+}
+
 export function actorFromRequest(request: Request): TrustActor {
   return actorFromToken(bearerToken(request.headers.get("authorization")));
 }
 
 export function trustError(error: unknown): Response {
+  if (error instanceof BrowserLogRefusal) {
+    return Response.json(
+      { error: error.message, resetLog: true },
+      { status: error.status },
+    );
+  }
   if (error instanceof TrustRefusal) {
     return Response.json({ error: error.message }, { status: error.status });
   }
