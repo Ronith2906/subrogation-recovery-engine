@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { ArrowLeft, Check, Copy, Minus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { decisionInk, decisionRail } from "@/components/decision-style";
 import { TrustPanel } from "@/components/trust-panel";
 import { DEMO_CARRIER, DEMO_POLICY, getClaim } from "@/lib/claims";
 import { decisionLabel, longDate, money, score } from "@/lib/format";
@@ -12,10 +12,10 @@ import type { CaseFile, FactOverlay } from "@/lib/types";
 import type { ClaimTrustView } from "@/trust/types";
 import { trustCall } from "@/lib/browser-log";
 
-const tone: Record<"release" | "hold" | "close", string> = {
-  release: "border-release/40 bg-release/10 text-release",
-  hold: "border-hold/40 bg-hold/10 text-hold",
-  close: "border-close/30 bg-close/10 text-close",
+const decisionBorder: Record<"release" | "hold" | "close", string> = {
+  release: "border-release/40",
+  hold: "border-hold/40",
+  close: "border-border",
 };
 
 export function CaseDesk({
@@ -63,6 +63,10 @@ export function CaseDesk({
   useEffect(() => {
     if (!built || runId === 0) return;
     const timers: number[] = [];
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      timers.push(window.setTimeout(() => setStep(5), 0));
+      return () => timers.forEach((timer) => window.clearTimeout(timer));
+    }
     for (let i = 1; i <= 5; i += 1) {
       timers.push(window.setTimeout(() => setStep(i), i * 680));
     }
@@ -155,32 +159,56 @@ export function CaseDesk({
     },
   ];
 
+  const done = step >= 5;
+  const latestRecord =
+    trust?.latest && trust.latest.decision === file.decision ? trust.latest : null;
+  const verdictLine =
+    file.decision === "release" && latestRecord?.requiresSignOff && latestRecord.signOffStatus === "pending"
+      ? "A reviewer has to sign off first. Then an examiner may send."
+      : file.decision === "release" && latestRecord?.signOffStatus === "rejected"
+        ? "The reviewer rejected this release. Nothing goes out."
+        : withoutLabel(file.headline, decisionLabel(file.decision));
+
   return (
     <>
-      <Link href="/" className="text-sm text-muted-foreground hover:text-foreground">
-        ← Back to the book
+      <Link
+        href="/"
+        className="inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft aria-hidden className="size-4" />
+        Back to the book
       </Link>
 
-      <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <header className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="font-mono text-xs text-muted-foreground">
-            {claim.id} · {claim.line}
+          <p className="text-sm text-muted-foreground">
+            <span className="figures font-medium text-foreground">{claim.id}</span>
+            <span className="mx-2 text-border" aria-hidden>
+              /
+            </span>
+            {claim.line} claim
           </p>
-          <h1 className="mt-2 font-heading text-4xl tracking-tight">{claim.insured}</h1>
-          <p className="mt-2 max-w-2xl text-muted-foreground">{claim.scene}</p>
+          <h1 className="condensed mt-1 text-4xl font-semibold tracking-tight sm:text-5xl">
+            {claim.insured}
+          </h1>
+          <p className="mt-2 max-w-[64ch] leading-7 text-muted-foreground">{claim.scene}</p>
         </div>
-        <Badge variant="outline" className={`h-7 px-3 ${tone[booked.decision]}`}>
-          Book says {decisionLabel(booked.decision)}
-        </Badge>
-      </div>
+        <p className="text-sm text-muted-foreground sm:text-right">
+          The book scored this file
+          <span className={`block text-base font-semibold ${decisionInk[booked.decision]}`}>
+            {decisionLabel(booked.decision)}
+          </span>
+        </p>
+      </header>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-        <section className="border border-border bg-card p-5">
-          <h2 className="font-heading text-xl">The file</h2>
-          <p className="mt-3 text-sm leading-6">{claim.notes}</p>
-          <Separator className="my-4" />
-          <dl className="grid grid-cols-2 gap-4 text-sm">
-            <Fact term="Indemnity" value={money(claim.paidIndemnity)} />
+      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+        <section aria-labelledby="the-file" className="rounded-md border border-border bg-card p-5">
+          <h2 id="the-file" className="condensed text-xl font-semibold tracking-tight">
+            The file
+          </h2>
+          <p className="mt-3 max-w-[68ch] text-sm leading-6">{claim.notes}</p>
+          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4 text-sm">
+            <Fact term="Indemnity paid" value={money(claim.paidIndemnity)} />
             <Fact term="Paid ALAE" value={money(claim.paidAlae)} />
             <Fact
               term="Deductible"
@@ -195,70 +223,80 @@ export function CaseDesk({
               term="Desk clock"
               value={
                 file.lossDateIssue
-                  ? "Held — date of loss"
+                  ? "Held on the date of loss"
                   : file.expired
                     ? "Already run"
-                    : `${file.statuteDays} days`
+                    : `${file.statuteDays} days left`
               }
             />
-            <Fact term="Adverse party" value={claim.adverseName ?? "None"} />
-            <Fact term="Carrier" value={claim.adverseCarrier ?? "Not on file"} />
+            <Fact term="Adverse party" value={claim.adverseName ?? "None named"} />
+            <Fact term="Adverse carrier" value={claim.adverseCarrier ?? "Not on file"} />
           </dl>
-          <Separator className="my-4" />
-          <h3 className="text-xs tracking-wide text-muted-foreground uppercase">
-            Evidence
+          <h3 className="mt-5 border-t border-border pt-4 text-sm font-medium">
+            Evidence on the file
           </h3>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-3 space-y-3">
             {file.evidence.map((item) => (
-              <li key={item.label} className="flex items-start justify-between gap-3 text-sm">
+              <li key={item.label} className="grid grid-cols-[1.25rem_1fr] gap-2 text-sm">
+                {item.present ? (
+                  <Check aria-hidden className="mt-0.5 size-4 text-release" />
+                ) : (
+                  <Minus aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
+                )}
                 <span>
-                  <span className={item.present ? "" : "text-muted-foreground"}>
+                  <span className={item.present ? "font-medium" : "text-muted-foreground"}>
                     {item.label}
+                    <span className="sr-only">{item.present ? ", on the file" : ", missing"}</span>
                   </span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {item.quote ?? item.note}
+                  <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                    {item.quote ? `\u201c${item.quote}\u201d` : item.note}
                   </span>
-                </span>
-                <span className="font-mono text-[11px] tracking-wide uppercase">
-                  {item.present ? "In" : "Out"}
                 </span>
               </li>
             ))}
           </ul>
         </section>
 
-        <section className="border border-border bg-card p-5">
+        <section aria-labelledby="the-desk" className="rounded-md border border-border bg-card p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="font-heading text-xl">The desk</h2>
+            <h2 id="the-desk" className="condensed text-xl font-semibold tracking-tight">
+              The desk
+            </h2>
             <Button type="button" onClick={() => void play()} size="lg" className="h-10 px-4">
-              {built ? "Build it again" : "Build the case"}
+              {built ? "Build the case again" : "Build the case"}
             </Button>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            Desk clock {asOf}. Scores are computed on the server.
+            Scored on the server against the desk clock, {longDate(asOf)}.
           </p>
           {deskError && (
-            <p className="mt-2 text-sm text-destructive">{deskError}</p>
+            <p role="alert" className="mt-3 text-sm text-destructive">
+              {deskError} Try building the case again.
+            </p>
           )}
 
           {!built ? (
-            <p className="mt-6 text-sm leading-6 text-muted-foreground">
-              The book has already scored this file. Nothing on the desk has
-              been shown yet. Build the case to watch intake, liability,
-              quantum, evidence, and the gate.
+            <p className="mt-6 max-w-[60ch] text-sm leading-6 text-muted-foreground">
+              Build the case to walk it through intake, liability, quantum and
+              evidence, then the gate that decides whether a demand can go out.
             </p>
           ) : step === 0 ? (
-            <p className="mt-6 text-sm text-muted-foreground">Reading the file…</p>
+            <p className="mt-6 text-sm text-muted-foreground" aria-live="polite">
+              Reading the file&hellip;
+            </p>
           ) : (
-            <ol className="mt-5 space-y-3">
+            <ol className="mt-5 space-y-4" aria-live="polite">
               {steps.slice(0, step).map((item, index) => (
-                <li key={item.name} className="grid grid-cols-[1.5rem_1fr] gap-3">
-                  <span className="font-mono text-xs text-muted-foreground">
-                    0{index + 1}
+                <li key={item.name} className="grid grid-cols-[1.75rem_1fr] gap-3">
+                  <span
+                    aria-hidden
+                    className="figures grid size-6 place-items-center rounded-full border border-border text-xs text-muted-foreground"
+                  >
+                    {index + 1}
                   </span>
                   <span>
                     <span className="block text-sm font-medium">{item.name}</span>
-                    <span className="mt-1 block text-sm leading-6 text-muted-foreground">
+                    <span className="mt-0.5 block text-sm leading-6 text-muted-foreground">
                       {item.body}
                     </span>
                   </span>
@@ -266,34 +304,36 @@ export function CaseDesk({
               ))}
             </ol>
           )}
+        </section>
+      </div>
 
-          {step >= 5 && (
-            <div className="mt-6 border border-border p-4">
-              <Badge variant="outline" className={`h-7 px-3 ${tone[file.decision]}`}>
+      {done && (
+        <section
+          aria-labelledby="verdict"
+          className={`mt-6 overflow-hidden rounded-md border bg-card ${decisionBorder[file.decision]}`}
+        >
+          <div className={`h-1.5 ${decisionRail[file.decision]}`} aria-hidden />
+          <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <div>
+              <p
+                id="verdict"
+                className={`condensed text-5xl leading-none font-bold tracking-tight sm:text-6xl ${decisionInk[file.decision]}`}
+              >
                 {decisionLabel(file.decision)}
-              </Badge>
-              <h3 className="mt-3 font-heading text-3xl tracking-tight">{file.headline}</h3>
-              <p className="mt-3 text-sm leading-6">{file.rationale}</p>
+              </p>
+              <h3 className="mt-3 text-xl leading-snug font-semibold text-balance">
+                {verdictLine}
+              </h3>
+              <p className="mt-3 max-w-[68ch] text-sm leading-6">{file.rationale}</p>
               {file.failures.length > 0 && (
-                <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">
                   {file.failures.map((failure) => (
                     <li key={failure}>{failure}</li>
                   ))}
                 </ul>
               )}
-              <p className="mt-4 font-mono text-sm">
-                Net {money(file.quantum.net)}
-                {file.clearedNet !== null
-                  ? ` · ${money(file.clearedNet)} if the carrier is recorded`
-                  : ""}
-              </p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {file.quantum.deductibleApplies
-                  ? `Demo rule: deductible ${money(file.quantum.deductible)} applies. Demand ${money(file.quantum.demandAmount)}. ${money(file.quantum.insuredReimbursement)} of any recovery is owed back to the insured. Not legal advice.`
-                  : `Demo rule: no deductible applies. Demand ${money(file.quantum.demandAmount)}. Not legal advice.`}
-              </p>
               {file.filingReview && (
-                <p className="mt-2 text-sm">
+                <p className="mt-4 rounded-md border border-hold/40 bg-hold/10 px-3 py-2 text-sm">
                   Fewer than 30 days remain before the lawsuit deadline
                   {file.statuteDeadline
                     ? ` of ${longDate(file.statuteDeadline)}`
@@ -301,47 +341,80 @@ export function CaseDesk({
                   . Flagged for immediate filing or a tolling review.
                 </p>
               )}
+            </div>
+            <dl className="grid content-start gap-4 border-t border-border pt-4 text-sm lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+              <div>
+                <dt className="text-muted-foreground">Net recovery</dt>
+                <dd className="figures condensed text-3xl font-semibold tracking-tight">
+                  {money(file.quantum.net)}
+                </dd>
+                {file.clearedNet !== null && (
+                  <dd className="text-xs text-muted-foreground">
+                    {money(file.clearedNet)} once the carrier is recorded
+                  </dd>
+                )}
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Demand amount</dt>
+                <dd className="figures font-medium">{money(file.quantum.demandAmount)}</dd>
+                <dd className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {file.quantum.deductibleApplies
+                    ? `Includes the ${money(file.quantum.deductible)} deductible. ${money(file.quantum.insuredReimbursement)} of any recovery is owed back to the insured. Demo rule, not legal advice.`
+                    : "No deductible applies. Demo rule, not legal advice."}
+                </dd>
+              </div>
+            </dl>
+          </div>
 
-              {file.decision === "hold" && !factRecorded && (
-                <div className="mt-4 border border-hold/40 bg-hold/10 p-4">
-                  <p className="text-sm leading-6">
-                    Record one sample fact. {DEMO_CARRIER} is the carrier, policy{" "}
-                    {DEMO_POLICY}. The same rule runs again.
-                  </p>
-                  <Button
-                    type="button"
-                    onClick={recordCarrier}
-                    className="mt-3 h-10 px-4"
-                  >
-                    Record the carrier
-                  </Button>
-                </div>
-              )}
+          {file.decision === "hold" && !factRecorded && (
+            <div className="flex flex-col gap-3 border-t border-border bg-hold/5 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <p className="max-w-[64ch] text-sm leading-6">
+                One fact holds this file. Record {DEMO_CARRIER} as the carrier,
+                policy {DEMO_POLICY}, and the same rule runs again.
+              </p>
+              <Button type="button" onClick={recordCarrier} className="h-10 shrink-0 px-4">
+                Record the carrier
+              </Button>
+            </div>
+          )}
 
-              {factRecorded && (
-                <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm">
-                    Fact on the file: {overlay.adverseCarrier}, {overlay.adversePolicy}.
-                  </p>
-                  <Button type="button" variant="outline" onClick={clearFact}>
-                    Remove the fact
-                  </Button>
-                </div>
-              )}
+          {factRecorded && (
+            <div className="flex flex-col gap-3 border-t border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <p className="text-sm">
+                Recorded on the file: {overlay.adverseCarrier}, policy {overlay.adversePolicy}.
+              </p>
+              <Button type="button" variant="outline" onClick={clearFact} className="shrink-0">
+                Remove the fact
+              </Button>
             </div>
           )}
         </section>
-      </div>
+      )}
 
-      {step >= 5 && file.demand && (
-        <section className="mt-6 border border-border bg-card p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="font-heading text-xl">{file.demand.title}</h2>
-            <Button type="button" variant="outline" onClick={copyLetter}>
-              {copied ? "Copied" : "Copy the draft"}
+      {done && file.demand && (
+        <section aria-labelledby="demand" className="mt-6 rounded-md border border-border bg-card">
+          <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div>
+              <h2 id="demand" className="condensed text-xl font-semibold tracking-tight">
+                {file.demand.title}
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Draft only. Nothing has been sent to the adverse carrier.
+              </p>
+            </div>
+            <Button type="button" variant="outline" onClick={copyLetter} className="shrink-0">
+              {copied ? (
+                <>
+                  <Check aria-hidden /> Copied
+                </>
+              ) : (
+                <>
+                  <Copy aria-hidden /> Copy the draft
+                </>
+              )}
             </Button>
           </div>
-          <div className="mt-4 space-y-4 text-sm leading-6">
+          <div className="max-w-[70ch] space-y-4 px-5 py-6 text-[15px] leading-7 sm:px-8">
             {file.demand.paragraphs.map((paragraph) => (
               <p key={paragraph} className="whitespace-pre-wrap">
                 {paragraph}
@@ -351,16 +424,16 @@ export function CaseDesk({
         </section>
       )}
 
-      {step >= 5 && !file.demand && (
-        <section className="mt-6 border border-border bg-card p-5">
-          <h2 className="font-heading text-xl">No demand</h2>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            The desk will not draft a letter that overstates this file.
+      {done && !file.demand && (
+        <section className="mt-6 rounded-md border border-border bg-card p-5">
+          <h2 className="condensed text-xl font-semibold tracking-tight">No demand drafted</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            The desk won&apos;t draft a letter that overstates this file.
           </p>
         </section>
       )}
 
-      {(step >= 5 || trust?.latest) && (
+      {(done || trust?.latest) && (
         <TrustPanel
           claimId={id}
           trust={trust}
@@ -371,18 +444,20 @@ export function CaseDesk({
         />
       )}
 
-      {step >= 5 && (
-        <section className="mt-6 border border-border bg-card p-5">
-          <h2 className="font-heading text-xl">Audit trail</h2>
+      {done && (
+        <details className="mt-6 rounded-md border border-border bg-card px-5 py-4">
+          <summary className="cursor-pointer text-sm font-medium">
+            Audit trail for this run ({file.audit.length} entries)
+          </summary>
           <ol className="mt-4 space-y-3">
             {file.audit.map((event) => (
               <li key={event.time} className="grid gap-1 sm:grid-cols-[6rem_1fr] sm:gap-4">
-                <span className="font-mono text-xs text-muted-foreground">{event.time}</span>
+                <span className="figures text-xs text-muted-foreground">{event.time}</span>
                 <span className="text-sm leading-6">{event.text}</span>
               </li>
             ))}
           </ol>
-        </section>
+        </details>
       )}
     </>
   );
@@ -391,10 +466,16 @@ export function CaseDesk({
 function Fact({ term, value }: { term: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs tracking-wide text-muted-foreground uppercase">{term}</dt>
-      <dd className="mt-1 font-mono text-sm">{value}</dd>
+      <dt className="text-xs text-muted-foreground">{term}</dt>
+      <dd className="figures mt-0.5 font-medium">{value}</dd>
     </div>
   );
+}
+
+/** The verdict block already shows the decision word, so drop it from the headline. */
+function withoutLabel(headline: string, label: string): string {
+  const prefix = `${label}. `;
+  return headline.startsWith(prefix) ? headline.slice(prefix.length) : headline;
 }
 
 function evidenceLine(evidence: { present: boolean; label: string }[]): string {

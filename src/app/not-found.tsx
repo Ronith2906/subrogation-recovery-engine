@@ -6,8 +6,7 @@ import { cn } from "cn";
 export default function NotFound() {
   return (
     <Shell>
-      <p className="text-xs tracking-[0.18em] text-primary uppercase">Missing file</p>
-      <h1 className="mt-3 font-heading text-4xl tracking-tight">
+      <h1 className="condensed text-4xl font-semibold tracking-tight">
         That claim is not on this book.
       </h1>
       <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">

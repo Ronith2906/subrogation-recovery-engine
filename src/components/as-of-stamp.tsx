@@ -5,9 +5,7 @@ import { asOfLabel, getAsOf } from "@/lib/format";
 export function AsOfStamp() {
   return (
     <Suspense
-      fallback={
-        <p className="font-mono text-xs text-muted-foreground">Sample book</p>
-      }
+      fallback={<p className="text-xs text-muted-foreground">Sample book</p>}
     >
       <AsOfStampReady />
     </Suspense>
@@ -17,8 +15,11 @@ export function AsOfStamp() {
 async function AsOfStampReady() {
   await connection();
   return (
-    <p className="font-mono text-xs text-muted-foreground">
-      Sample book · As of {asOfLabel(getAsOf())}
+    <p className="text-xs text-muted-foreground">
+      Sample book, scored as of{" "}
+      <span className="figures font-medium text-foreground">
+        {asOfLabel(getAsOf())}
+      </span>
     </p>
   );
 }
