@@ -20,6 +20,8 @@ export function TrustPanel({
   const [busy, setBusy] = useState(false);
 
   const latest = trust?.latest ?? null;
+  const engine = trust?.mode === "engine";
+  const ai = latest?.ai ?? null;
 
   async function sign(action: "approve" | "reject") {
     if (!latest) return;
@@ -55,9 +57,9 @@ export function TrustPanel({
     <section className="mt-6 border border-border bg-card p-5">
       <h2 className="font-heading text-xl">Trust panel</h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        Hash-chained evidence, versioned supervisor checks, and examiner
-        sign-off. Decisions are computed on the server. Demo reviewer token:
-        demo-reviewer.
+        {engine
+          ? "The compliance engine is the trust layer: its AI reads the claim notes and cites each signal, fixed rules decide, every step is in its hash-chained log, and a named reviewer signs off."
+          : "Hash-chained evidence, versioned supervisor checks, and examiner sign-off. Decisions are computed on the server. Demo reviewer token: demo-reviewer."}
       </p>
 
       {!latest ? (
@@ -110,13 +112,45 @@ export function TrustPanel({
             </div>
           </dl>
 
+          {ai && (
+            <div className="border border-border p-4">
+              <h3 className="text-xs tracking-wide text-muted-foreground uppercase">
+                Why: what the AI read
+              </h3>
+              <p className="mt-2 text-sm leading-6">
+                {ai.error
+                  ? `No AI reading: ${ai.error}. A person has to check this file.`
+                  : `Read by ${ai.model ?? "the model"} (${ai.promptVersion ?? "prompt"}). Every quote below was found word for word in the claim notes; anything it could not quote was dropped.`}
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Engine status: {ai.status}
+                {ai.assignedTo.length > 0 ? ` · waiting on ${ai.assignedTo.join(", ")}` : ""}
+                {" · "}
+                {ai.evidenceValid && ai.reproduced ? "replay reproduces the decision" : "replay did not reproduce the decision"}
+              </p>
+              {ai.reviews.length > 0 && (
+                <ul className="mt-2 space-y-1 text-sm">
+                  {ai.reviews.map((review) => (
+                    <li key={review.role}>
+                      {review.role}: {review.status}
+                      {review.decidedBy ? ` by ${review.decidedBy} (${review.decision})` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 break-all font-mono text-[11px] text-muted-foreground">
+                Replay: /replay/{ai.documentId}
+              </p>
+            </div>
+          )}
+
           <div>
             <h3 className="text-xs tracking-wide text-muted-foreground uppercase">
-              Supervisor checks
+              {engine ? "Playbook rules" : "Supervisor checks"}
             </h3>
             <ul className="mt-2 space-y-2">
-              {latest.checks.map((check) => (
-                <li key={check.id} className="text-sm">
+              {latest.checks.map((check, index) => (
+                <li key={`${check.id}-${index}`} className="text-sm">
                   <span className="font-mono text-xs">
                     {check.pass ? "PASS" : "FAIL"}
                   </span>{" "}
@@ -131,11 +165,11 @@ export function TrustPanel({
 
           <div>
             <h3 className="text-xs tracking-wide text-muted-foreground uppercase">
-              Source quotes
+              {engine ? "Evidence the AI cited" : "Source quotes"}
             </h3>
             <ul className="mt-2 space-y-2">
-              {latest.sourceQuotes.map((item) => (
-                <li key={item.label} className="text-sm">
+              {latest.sourceQuotes.map((item, index) => (
+                <li key={`${item.label}-${index}`} className="text-sm">
                   <span className={item.present ? "" : "text-muted-foreground"}>
                     {item.label}
                   </span>
@@ -171,10 +205,11 @@ export function TrustPanel({
                 This release is not final. {latest.signOffReasons.join(" ")}
               </p>
               <label className="mt-3 block text-xs tracking-wide text-muted-foreground uppercase">
-                Reviewer token
+                {engine ? "Your compliance engine token" : "Reviewer token"}
                 <input
                   className="mt-1 w-full border border-border bg-background px-3 py-2 font-mono text-sm"
-                  value={token}
+                  type={engine ? "password" : "text"}
+                  value={engine && token === "demo-reviewer" ? "" : token}
                   onChange={(event) => setToken(event.target.value)}
                 />
               </label>

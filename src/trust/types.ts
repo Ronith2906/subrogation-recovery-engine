@@ -8,6 +8,21 @@ export interface TrustActor {
   id: string;
   name: string;
   role: TrustRole;
+  /** A reviewer's own compliance engine token, passed through and never stored. */
+  engineToken?: string;
+}
+
+/** What the compliance engine recorded for the latest assessment of a claim. */
+export interface EngineReading {
+  documentId: string;
+  status: string;
+  model: string | null;
+  promptVersion: string | null;
+  error: string | null;
+  assignedTo: string[];
+  evidenceValid: boolean;
+  reproduced: boolean;
+  reviews: { role: string; status: string; decidedBy: string | null; decision: string | null }[];
 }
 
 export type SignOffStatus =
@@ -41,6 +56,8 @@ export interface TrustDecisionView {
   rationale: string | null;
   final: boolean;
   createdAt: string;
+  /** Present when the compliance engine is the trust layer. */
+  ai?: EngineReading;
 }
 
 export interface ClaimTrustView {
@@ -50,6 +67,7 @@ export interface ClaimTrustView {
   latest: TrustDecisionView | null;
   records: EvidenceRecord[];
   chain: ChainReport;
+  mode?: "local" | "engine";
 }
 
 export interface DecideRequest {
@@ -99,6 +117,6 @@ export interface TrustLayer {
   decide(request: DecideRequest): Promise<DecideResponse>;
   getClaimTrust(claimId: string, asOf: string): Promise<ClaimTrustView>;
   signOff(request: SignOffRequest): Promise<SignOffResponse>;
-  verifyChain(): Promise<ChainReport>;
-  listQueue(): Promise<QueueItem[]>;
+  verifyChain(token?: string): Promise<ChainReport>;
+  listQueue(token?: string): Promise<QueueItem[]>;
 }

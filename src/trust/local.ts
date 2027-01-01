@@ -20,6 +20,7 @@ import {
   type TrustLayer,
 } from "./types";
 import { DESK_RULE_VERSION, SUPERVISOR_VERSION } from "./versions";
+import { EngineTrustLayer, engineConfigured } from "./engine";
 
 function applyOverlay(claim: Claim, overlay?: FactOverlay): Claim {
   if (!overlay) return claim;
@@ -69,7 +70,7 @@ function viewFromRecords(
 ): ClaimTrustView {
   const decision = latestDecision(records);
   if (!decision) {
-    return { claimId, asOf, caseFile, latest: null, records, chain };
+    return { claimId, asOf, caseFile, latest: null, records, chain, mode: "local" };
   }
 
   const payload = decision.payload;
@@ -121,7 +122,7 @@ function viewFromRecords(
     createdAt: decision.createdAt,
   };
 
-  return { claimId, asOf, caseFile, latest, records, chain };
+  return { claimId, asOf, caseFile, latest, records, chain, mode: "local" };
 }
 
 export class LocalTrustLayer implements TrustLayer {
@@ -300,8 +301,13 @@ export class LocalTrustLayer implements TrustLayer {
 }
 
 let layer: LocalTrustLayer | null = null;
+let engineLayer: EngineTrustLayer | null = null;
 
 export function getTrustLayer(): TrustLayer {
+  if (engineConfigured()) {
+    engineLayer ??= new EngineTrustLayer();
+    return engineLayer;
+  }
   if (!layer || process.env.RECOVERY_DESK_EVIDENCE_PATH) {
     layer = new LocalTrustLayer(getEvidenceStore());
   }
@@ -310,4 +316,5 @@ export function getTrustLayer(): TrustLayer {
 
 export function resetTrustLayerForTests(): void {
   layer = null;
+  engineLayer = null;
 }
