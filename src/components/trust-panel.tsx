@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { trustCall } from "@/lib/browser-log";
-import { decisionLabel } from "@/lib/format";
+import { decisionLabel, money } from "@/lib/format";
 import type { ClaimTrustView, SignOffStatus, TrustActor } from "@/trust/types";
 
 export function TrustPanel({
@@ -109,7 +109,8 @@ export function TrustPanel({
                 detail={
                   latest.signedBy && latest.rationale
                     ? `\u201c${latest.rationale}\u201d`
-                    : latest.signOffReasons.join(" ") || "The rule does not ask for a second person."
+                    : latest.signOffReasons.map(plainReason).join(" ") ||
+                      "The rule does not ask for a second person."
                 }
               />
               <FlowStep
@@ -371,6 +372,25 @@ function StatusPill({
       {label}
     </p>
   );
+}
+
+/**
+ * The desk records sign-off reasons in a fixed machine form, because they are
+ * part of the hashed record. Say them in plain words here; anything unknown,
+ * such as an engine rule id, is shown as recorded.
+ */
+function plainReason(reason: string): string {
+  const highValue = /^high-value: net recovery ([\d.]+) is at or above the ([\d.]+) review threshold$/.exec(reason);
+  if (highValue) {
+    return `The net recovery of ${money(Number(highValue[1]))} is at or above ${money(Number(highValue[2]))}, so a second person has to sign.`;
+  }
+  if (reason.startsWith("file-or-toll flag:")) {
+    return "Fewer than 30 days remain before the lawsuit deadline, so a second person has to sign.";
+  }
+  if (reason === "flagged: the clock is inside 60 days") {
+    return "Fewer than 60 days remain on the desk clock, so a second person has to sign.";
+  }
+  return reason;
 }
 
 function roleLabel(role: TrustActor["role"]): string {

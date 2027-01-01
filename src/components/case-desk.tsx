@@ -160,6 +160,14 @@ export function CaseDesk({
   ];
 
   const done = step >= 5;
+  const latestRecord =
+    trust?.latest && trust.latest.decision === file.decision ? trust.latest : null;
+  const verdictLine =
+    file.decision === "release" && latestRecord?.requiresSignOff && latestRecord.signOffStatus === "pending"
+      ? "A reviewer has to sign off first. Then an examiner may send."
+      : file.decision === "release" && latestRecord?.signOffStatus === "rejected"
+        ? "The reviewer rejected this release. Nothing goes out."
+        : withoutLabel(file.headline, decisionLabel(file.decision));
 
   return (
     <>
@@ -314,7 +322,7 @@ export function CaseDesk({
                 {decisionLabel(file.decision)}
               </p>
               <h3 className="mt-3 text-xl leading-snug font-semibold text-balance">
-                {file.headline}
+                {verdictLine}
               </h3>
               <p className="mt-3 max-w-[68ch] text-sm leading-6">{file.rationale}</p>
               {file.failures.length > 0 && (
@@ -462,6 +470,12 @@ function Fact({ term, value }: { term: string; value: string }) {
       <dd className="figures mt-0.5 font-medium">{value}</dd>
     </div>
   );
+}
+
+/** The verdict block already shows the decision word, so drop it from the headline. */
+function withoutLabel(headline: string, label: string): string {
+  const prefix = `${label}. `;
+  return headline.startsWith(prefix) ? headline.slice(prefix.length) : headline;
 }
 
 function evidenceLine(evidence: { present: boolean; label: string }[]): string {
