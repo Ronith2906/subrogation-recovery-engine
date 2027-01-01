@@ -75,7 +75,7 @@ export class EvidenceStore {
     return run;
   }
 
-  private readAllSync(): EvidenceRecord[] {
+  protected readAllSync(): EvidenceRecord[] {
     if (!existsSync(this.path)) return [];
     const text = readFileSync(this.path, "utf8");
     if (!text.trim()) return [];
@@ -91,7 +91,7 @@ export class EvidenceStore {
       });
   }
 
-  private writeAllSync(records: EvidenceRecord[]): void {
+  protected writeAllSync(records: EvidenceRecord[]): void {
     mkdirSync(dirname(this.path), { recursive: true });
     const body = records.map((record) => JSON.stringify(record)).join("\n");
     writeFileSync(this.path, body.length > 0 ? `${body}\n` : "", "utf8");
@@ -243,6 +243,32 @@ export function inspectRecords(records: EvidenceRecord[]): ChainReport {
     firstBadSeq: null,
     problem: null,
   };
+}
+
+/**
+ * A log held in memory for one request. The public demo uses it with a log
+ * the visitor's own browser keeps, because a serverless host does not share
+ * files between requests.
+ */
+export class MemoryEvidenceStore extends EvidenceStore {
+  private entries: EvidenceRecord[];
+
+  constructor(records: EvidenceRecord[] = []) {
+    super("");
+    this.entries = records.map((record) => ({ ...record }));
+  }
+
+  protected readAllSync(): EvidenceRecord[] {
+    return this.entries.map((record) => ({ ...record }));
+  }
+
+  protected writeAllSync(records: EvidenceRecord[]): void {
+    this.entries = records.map((record) => ({ ...record }));
+  }
+
+  snapshot(): EvidenceRecord[] {
+    return this.readAllSync();
+  }
 }
 
 let singleton: EvidenceStore | null = null;

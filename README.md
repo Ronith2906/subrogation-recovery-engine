@@ -69,6 +69,12 @@ The desk uses `demo-examiner` when you choose **Build the case**. On a queued fi
 curl -s http://127.0.0.1:4177/api/trust/verify-chain
 ```
 
+### Public demo: the log lives in each visitor's browser
+
+A serverless host such as Vercel runs each API call on its own instance and does not share files between them, so a file log written by Build the case is gone when Approve runs. On Vercel without the compliance engine, the desk keeps the hash-chained log in the visitor's own browser (`localStorage`) instead. Each trust call sends that log, the server checks every hash before it uses it, runs the same desk, supervisor and sign-off rules on it, and sends back the updated log. A damaged or full log is refused and the browser starts a new one.
+
+Anyone can rewrite a log they hold, so this mode is for the demo only and is not evidence. Set `RECOVERY_DESK_TRUST_STORE=browser` to use it anywhere, or `RECOVERY_DESK_TRUST_STORE=file` to keep the file log on Vercel. With `COMPLIANCE_ENGINE_URL` and `COMPLIANCE_ENGINE_TOKEN` set, the engine's own log is used and this mode is off.
+
 ### Using ai-compliance-engine as the trust layer
 
 Set two variables and the desk sends every **Build the case** to [ai-compliance-engine](https://github.com/Ronith2906/ai-compliance-engine) instead of the local log:

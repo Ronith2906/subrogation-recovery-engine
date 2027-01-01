@@ -1,4 +1,4 @@
-import { actorFromRequest, readJson, trustError, trustRequest } from "@/trust/http";
+import { actorFromRequest, readJson, trustError, trustRequestWithLog } from "@/trust/http";
 import { TrustRefusal } from "@/trust/types";
 
 export async function POST(
@@ -7,9 +7,9 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
-    const { layer } = await trustRequest();
     const actor = actorFromRequest(request);
     const body = await readJson(request);
+    const { layer, browserLog } = await trustRequestWithLog(body);
     const action = body.action;
     const decisionHash = body.decisionHash;
     const rationale = body.rationale;
@@ -29,7 +29,7 @@ export async function POST(
       decisionHash,
       rationale,
     });
-    return Response.json(result);
+    return Response.json({ ...result, browserLog: browserLog() });
   } catch (error) {
     return trustError(error);
   }

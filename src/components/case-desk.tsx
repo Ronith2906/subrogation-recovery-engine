@@ -10,6 +10,7 @@ import { DEMO_CARRIER, DEMO_POLICY, getClaim } from "@/lib/claims";
 import { decisionLabel, longDate, money, score } from "@/lib/format";
 import type { CaseFile, FactOverlay } from "@/lib/types";
 import type { ClaimTrustView } from "@/trust/types";
+import { trustCall } from "@/lib/browser-log";
 
 const tone: Record<"release" | "hold" | "close", string> = {
   release: "border-release/40 bg-release/10 text-release",
@@ -49,10 +50,9 @@ export function CaseDesk({
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/trust/claims/${id}`)
-      .then((response) => response.json())
-      .then((body: ClaimTrustView) => {
-        if (!cancelled && body.claimId === id) setTrust(body);
+    trustCall<ClaimTrustView>(`/api/trust/claims/${id}`, {})
+      .then(({ ok, body }) => {
+        if (!cancelled && ok && body.claimId === id) setTrust(body);
       })
       .catch(() => undefined);
     return () => {
@@ -81,20 +81,15 @@ export function CaseDesk({
     setStep(0);
     setDeskError(null);
     try {
-      const response = await fetch(`/api/trust/claims/${id}/decide`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: "Bearer demo-examiner",
-        },
-        body: JSON.stringify({ overlay: nextOverlay }),
-      });
-      const body = (await response.json()) as {
-        error?: string;
+      const { ok, body } = await trustCall<{
         caseFile?: CaseFile;
         trust?: ClaimTrustView;
-      };
-      if (!response.ok || !body.caseFile || !body.trust) {
+      }>(
+        `/api/trust/claims/${id}/decide`,
+        { overlay: nextOverlay },
+        { authorization: "Bearer demo-examiner" },
+      );
+      if (!ok || !body.caseFile || !body.trust) {
         setDeskError(body.error ?? "The desk could not score this file.");
         return;
       }

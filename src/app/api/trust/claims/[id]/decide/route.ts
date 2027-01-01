@@ -1,5 +1,5 @@
 import type { FactOverlay } from "@/lib/types";
-import { actorFromRequest, readJson, trustError, trustRequest } from "@/trust/http";
+import { actorFromRequest, readJson, trustError, trustRequestWithLog } from "@/trust/http";
 
 function overlayOf(body: Record<string, unknown>): FactOverlay | undefined {
   const overlay = body.overlay;
@@ -24,9 +24,9 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
-    const { asOf, layer } = await trustRequest();
     const actor = actorFromRequest(request);
     const body = await readJson(request);
+    const { asOf, layer, browserLog } = await trustRequestWithLog(body);
     // Scores, decisions, and claim files from the browser are ignored.
     const result = await layer.decide({
       claimId: id,
@@ -34,7 +34,7 @@ export async function POST(
       actor,
       asOf,
     });
-    return Response.json(result);
+    return Response.json({ ...result, browserLog: browserLog() });
   } catch (error) {
     return trustError(error);
   }
