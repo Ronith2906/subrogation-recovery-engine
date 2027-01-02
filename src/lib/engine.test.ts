@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { claims } from "./claims.ts";
+import { claims, claimsForClock } from "./claims.ts";
 import {
   liabilityOf,
   orderCases,
@@ -174,6 +174,22 @@ test("a file with every evidence item marked missing does not release", () => {
   assert.ok(file.holdFact);
 });
 
+test("the sample book keeps the same story on any desk clock", () => {
+  for (const asOf of [DEMO_AS_OF, "2026-12-31", "2027-01-02", "2028-06-15", todayUtcIso()]) {
+    const files = claimsForClock(asOf).map((claim) => runCase(claim, asOf));
+    const book = summarize(files);
+    assert.equal(book.readyCount, 3, asOf);
+    assert.equal(book.holdCount, 1, asOf);
+    assert.equal(book.closedCount, 2, asOf);
+    const leftTurn = files.find((file) => file.claim.id === "CLM-20115");
+    assert.equal(leftTurn?.decision, "release", asOf);
+    assert.equal(statuteDays(leftTurn!.claim, asOf), 46, asOf);
+    const held = files.find((file) => file.claim.id === "CLM-19007");
+    assert.equal(held?.decision, "hold", asOf);
+    assert.equal(held?.holdFact, "the adverse carrier", asOf);
+  }
+});
+
 test("deadlines default to today and the demo date is opt-in", () => {
   withEnv(
     {
@@ -185,22 +201,25 @@ test("deadlines default to today and the demo date is opt-in", () => {
     () => {
       const today = todayUtcIso();
       assert.equal(getAsOf(), today);
-      assert.equal(
-        statuteDays(byId["CLM-20115"]),
-        statuteDays(byId["CLM-20115"], today),
-      );
-      assert.equal(runCase(byId["CLM-20115"]).asOf, today);
+      const live = claimsForClock(today).find((claim) => claim.id === "CLM-20115")!;
+      assert.equal(statuteDays(live), statuteDays(live, today));
+      assert.equal(statuteDays(live, today), 46);
+      assert.equal(runCase(live).asOf, today);
+      assert.equal(runCase(live).decision, "release");
     },
   );
 
   withEnv({ RECOVERY_DESK_DEMO_CLOCK: "1" }, () => {
     assert.equal(getAsOf(), DEMO_AS_OF);
-    assert.equal(statuteDays(byId["CLM-20115"]), 46);
+    const demo = claimsForClock().find((claim) => claim.id === "CLM-20115")!;
+    assert.equal(statuteDays(demo), 46);
   });
 
   withEnv({ RECOVERY_DESK_AS_OF: "2026-12-31" }, () => {
     assert.equal(getAsOf(), "2026-12-31");
-    assert.equal(statuteDays(byId["CLM-20115"]), 2);
+    const pinned = claimsForClock().find((claim) => claim.id === "CLM-20115")!;
+    assert.equal(statuteDays(pinned), 46);
+    assert.equal(runCase(pinned).decision, "release");
   });
 });
 

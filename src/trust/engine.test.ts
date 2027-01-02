@@ -49,9 +49,12 @@ function replayFor(status: string, sha: string) {
       },
     ],
     human_decisions: status === "passed" ? [] : [{
-      assigned_to: "Recovery Examiner", status: status === "accepted" ? "decided" : "pending",
-      decided_by: status === "accepted" ? "Rae Examiner" : null, decision: status === "accepted" ? "accepted" : null,
-      rationale: status === "accepted" ? "Read the lease" : null, decided_at: null,
+      assigned_to: "Recovery Examiner",
+      status: status === "accepted" || status === "rejected" ? "decided" : "pending",
+      decided_by: status === "accepted" || status === "rejected" ? "Rae Examiner" : null,
+      decision: status === "accepted" ? "accepted" : status === "rejected" ? "rejected" : null,
+      rationale: status === "accepted" ? "Read the lease" : status === "rejected" ? "Need the lease." : null,
+      decided_at: null,
       reasons: [{ category: "rule", rule_id: "SUBRO-UNSUPPORTED-SIGNAL" }],
     }],
   };
@@ -60,7 +63,7 @@ function replayFor(status: string, sha: string) {
 const chain = { valid: true, entriesChecked: 5, genesisHash: "g", headSeq: 5, headHash: "h5", firstBadSeq: null, problem: null };
 
 test("proposal sends the desk's numbers and signals in the engine's names", () => {
-  const claim = getClaim("CLM-19550")!;
+  const claim = getClaim("CLM-19550", AS_OF)!;
   const proposal = proposalFor(claim, runCase(claim, AS_OF));
   assert.equal(proposal.decision, "release");
   assert.equal(proposal.signals.contractual_indemnity, true);
@@ -91,6 +94,37 @@ test("an accepted review reads as approved and final", () => {
   assert.equal(latest.signOffStatus, "approved");
   assert.equal(latest.final, true);
   assert.equal(latest.signedBy?.name, "Rae Examiner");
+  assert.deepEqual(latest.signers.map((signer) => signer.name), ["Rae Examiner"]);
+});
+
+test("when several approvers sign, the panel credits the highest authority who signed last", () => {
+  const replay = replayFor("accepted", "sha-1");
+  replay.human_decisions = [
+    {
+      assigned_to: "Claims Manager",
+      status: "decided",
+      decided_by: "Morgan Manager",
+      decision: "accepted",
+      rationale: "Manager signed last",
+      decided_at: "2026-12-02T00:00:00Z",
+      reasons: [],
+    },
+    {
+      assigned_to: "Recovery Examiner",
+      status: "decided",
+      decided_by: "Rae Examiner",
+      decision: "accepted",
+      rationale: "Examiner signed first",
+      decided_at: "2026-12-01T00:00:00Z",
+      reasons: [],
+    },
+  ];
+  const latest = viewFromReplay("CLM-19550", AS_OF, replay, chain, null).latest!;
+  assert.equal(latest.signedBy?.name, "Morgan Manager");
+  assert.deepEqual(
+    latest.signers.map((signer) => signer.name),
+    ["Morgan Manager", "Rae Examiner"],
+  );
 });
 
 function fakeEngine() {
@@ -109,7 +143,8 @@ function fakeEngine() {
       return json({ items: [{ decision_id: "d1", document_id: "doc-1", filename: "claim:CLM-19550", reasons: [] }] });
     }
     if (path === "/decisions/d1") {
-      status = "accepted";
+      const posted = init.body ? JSON.parse(String(init.body)) as { decision?: string } : {};
+      status = posted.decision === "rejected" ? "rejected" : "accepted";
       return json({ ok: true });
     }
     return json({ detail: "not found" }, 404);
@@ -152,6 +187,17 @@ test("a reviewer without an engine token cannot sign off", async () => {
     }),
     /own compliance engine token/,
   );
+});
+
+test("after a rejection the demand letter stays marked draft", async () => {
+  const { layer } = fakeEngine();
+  await layer.decide({ claimId: "CLM-19550", actor: examiner, asOf: AS_OF });
+  const reviewer = { id: "engine-reviewer", name: "Reviewer", role: "reviewer" as const, engineToken: "rae-token" };
+  const rejected = await layer.signOff({
+    claimId: "CLM-19550", actor: reviewer, action: "reject", decisionHash: "sha-1", rationale: "Need the lease.",
+  });
+  assert.equal(rejected.trust.latest?.signOffStatus, "rejected");
+  assert.match(rejected.trust.caseFile?.demand?.paragraphs[0] ?? "", /^DRAFT\. Do not send/);
 });
 
 test("after sign-off the demand is dated today, not left as a draft", async () => {

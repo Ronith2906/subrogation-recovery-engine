@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AsOfStamp } from "@/components/as-of-stamp";
+import { PilotNav } from "@/components/pilot-nav";
+import { pilotMode } from "@/lib/mode";
 
 export function Shell({ children }: { children: ReactNode }) {
   return (
@@ -22,16 +24,18 @@ export function Shell({ children }: { children: ReactNode }) {
               </span>
             </span>
           </Link>
-          <AsOfStamp />
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <AsOfStamp />
+            <PilotNav />
+          </div>
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10">{children}</main>
       <footer className="border-t border-border">
         <p className="mx-auto max-w-6xl px-4 py-6 text-xs leading-5 text-muted-foreground sm:px-6">
-          These files are fictional. The 3-year clock, the $750 net floor and
-          the collectability rates are desk rules for this demo, not any
-          state&apos;s statute or a coverage opinion. Nothing on this desk is
-          sent to an adverse carrier.
+          {pilotMode()
+            ? "Pilot desk rules, not any state's statute or a coverage opinion. Nothing on this desk is sent to an adverse carrier."
+            : "These files are fictional. The 3-year clock, the $750 net floor and the collectability rates are desk rules for this demo, not any state's statute or a coverage opinion. Nothing on this desk is sent to an adverse carrier."}
         </p>
       </footer>
     </div>

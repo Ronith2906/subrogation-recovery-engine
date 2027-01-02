@@ -2,12 +2,16 @@ import type { CaseFile, Decision, FactOverlay } from "../lib/types";
 import type { ChainReport, EvidenceRecord } from "./store";
 import type { SupervisorCheck } from "./supervisor";
 
-export type TrustRole = "examiner" | "reviewer";
+export type TrustRole = "examiner" | "reviewer" | "admin";
 
 export interface TrustActor {
   id: string;
   name: string;
   role: TrustRole;
+  /** Engine or desk title used to rank authority when several people sign. */
+  deskRole?: string;
+  /** Organization this actor belongs to. Absent in the public demo. */
+  orgId?: string;
   /** A reviewer's own compliance engine token, passed through and never stored. */
   engineToken?: string;
 }
@@ -54,6 +58,8 @@ export interface TrustDecisionView {
   signedBy: TrustActor | null;
   signedAt: string | null;
   rationale: string | null;
+  /** Every person who signed this decision, in the order they signed. */
+  signers: TrustActor[];
   final: boolean;
   createdAt: string;
   /** Present when the compliance engine is the trust layer. */

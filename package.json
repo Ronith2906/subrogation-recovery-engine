@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p 4177 -H 127.0.0.1",
     "lint": "eslint",
-    "test": "tsx --test src/lib/engine.test.ts src/trust/*.test.ts"
+    "test": "tsx --test src/lib/engine.test.ts src/trust/*.test.ts src/pilot/*.test.ts src/import/*.test.ts src/auth/*.test.ts src/letters/*.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",

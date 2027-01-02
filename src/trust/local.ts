@@ -2,9 +2,11 @@ import { getClaim } from "../lib/claims";
 import { runCase } from "../lib/engine";
 import type { Claim, FactOverlay } from "../lib/types";
 import { requireRole } from "./auth";
+import { letterMustStayDraft, withDraftWarning } from "./draft";
 import { EvidenceStore, getEvidenceStore, type EvidenceRecord } from "./store";
 import { evidenceSafeClaim, evidenceSafeDecision, sourceQuotesOf } from "./snapshot";
 import { signOffReasons } from "./policy";
+import { creditedSignOff, type RecordedSignOff } from "./signers";
 import { releaseBlockedBySupervisor, runSupervisor } from "./supervisor";
 import {
   TrustRefusal,
@@ -35,6 +37,9 @@ function asActor(value: unknown): TrustActor | null {
   if (!value || typeof value !== "object") return null;
   const actor = value as TrustActor;
   if (!actor.id || !actor.name || !actor.role) return null;
+  if (actor.role !== "examiner" && actor.role !== "reviewer" && actor.role !== "admin") {
+    return null;
+  }
   return actor;
 }
 
@@ -43,6 +48,35 @@ function latestDecision(records: EvidenceRecord[]): EvidenceRecord | null {
     if (records[i].eventType === "desk_decided") return records[i];
   }
   return null;
+}
+
+function signOffsFor(
+  records: EvidenceRecord[],
+  decisionHash: string,
+): RecordedSignOff[] {
+  const found: RecordedSignOff[] = [];
+  for (const record of records) {
+    if (
+      record.eventType !== "human_signoff" ||
+      record.payload.decisionHash !== decisionHash
+    ) {
+      continue;
+    }
+    const actor = asActor(record.payload.signedBy);
+    if (!actor) continue;
+    const action = record.payload.action === "reject" ? "reject" : "approve";
+    found.push({
+      actor,
+      action,
+      rationale:
+        typeof record.payload.rationale === "string"
+          ? record.payload.rationale
+          : null,
+      signedAt: record.createdAt,
+      seq: record.seq,
+    });
+  }
+  return found;
 }
 
 function signOffFor(
@@ -78,18 +112,18 @@ function viewFromRecords(
   if (!builtBy) {
     throw new TrustRefusal(500, "decision record is missing the actor who built it");
   }
-  const signed = signOffFor(records, decision.entryHash);
+  const recorded = signOffsFor(records, decision.entryHash);
+  const credited = creditedSignOff(recorded);
   const requiresSignOff = payload.requiresSignOff === true;
   let signOffStatus: SignOffStatus = requiresSignOff ? "pending" : "not_required";
   let signedBy: TrustActor | null = null;
   let signedAt: string | null = null;
   let rationale: string | null = null;
-  if (signed) {
-    signOffStatus = signed.payload.action === "approve" ? "approved" : "rejected";
-    signedBy = asActor(signed.payload.signedBy);
-    signedAt = signed.createdAt;
-    rationale =
-      typeof signed.payload.rationale === "string" ? signed.payload.rationale : null;
+  if (credited) {
+    signOffStatus = credited.action === "approve" ? "approved" : "rejected";
+    signedBy = credited.actor;
+    signedAt = credited.signedAt;
+    rationale = credited.rationale;
   }
 
   const latest: TrustDecisionView = {
@@ -115,6 +149,7 @@ function viewFromRecords(
     signedBy,
     signedAt,
     rationale,
+    signers: recorded.map((item) => item.actor),
     final:
       signOffStatus === "not_required" ||
       signOffStatus === "approved" ||
@@ -125,12 +160,17 @@ function viewFromRecords(
   return { claimId, asOf, caseFile, latest, records, chain, mode: "local" };
 }
 
+export type ClaimLookup = (id: string, asOf: string) => Claim | undefined;
+
 export class LocalTrustLayer implements TrustLayer {
-  constructor(private readonly store: EvidenceStore = getEvidenceStore()) {}
+  constructor(
+    private readonly store: EvidenceStore = getEvidenceStore(),
+    private readonly lookup: ClaimLookup = getClaim,
+  ) {}
 
   async decide(request: DecideRequest): Promise<DecideResponse> {
     requireRole(request.actor, "examiner");
-    const base = getClaim(request.claimId);
+    const base = this.lookup(request.claimId, request.asOf);
     if (!base) throw new TrustRefusal(404, "That claim is not on this book.");
 
     const claim = applyOverlay(base, request.overlay);
@@ -153,16 +193,7 @@ export class LocalTrustLayer implements TrustLayer {
     const reasons = signOffReasons(desk);
     const requiresSignOff = reasons.length > 0;
     if (requiresSignOff && desk.demand) {
-      desk = {
-        ...desk,
-        demand: {
-          ...desk.demand,
-          paragraphs: [
-            "DRAFT. Do not send. This release is waiting on examiner sign-off.",
-            ...desk.demand.paragraphs.slice(1),
-          ],
-        },
-      };
+      desk = withDraftWarning(desk, "pending");
     }
 
     await this.store.append(
@@ -190,7 +221,7 @@ export class LocalTrustLayer implements TrustLayer {
   }
 
   async getClaimTrust(claimId: string, asOf: string): Promise<ClaimTrustView> {
-    const base = getClaim(claimId);
+    const base = this.lookup(claimId, asOf);
     if (!base) throw new TrustRefusal(404, "That claim is not on this book.");
     const records = await this.store.entriesFor(claimId);
     const chain = await this.store.inspect();
@@ -199,20 +230,21 @@ export class LocalTrustLayer implements TrustLayer {
     if (decision) {
       const source = decision.payload.source as Claim | undefined;
       caseFile = source ? runCase(source, asOf) : runCase(base, asOf);
-      const pending =
-        decision.payload.requiresSignOff === true &&
-        !signOffFor(records, decision.entryHash);
-      if (pending && caseFile.demand) {
-        caseFile = {
-          ...caseFile,
-          demand: {
-            ...caseFile.demand,
-            paragraphs: [
-              "DRAFT. Do not send. This release is waiting on examiner sign-off.",
-              ...caseFile.demand.paragraphs.slice(1),
-            ],
-          },
-        };
+      const recorded = signOffsFor(records, decision.entryHash);
+      const credited = creditedSignOff(recorded);
+      const status: SignOffStatus =
+        decision.payload.requiresSignOff !== true
+          ? "not_required"
+          : credited
+            ? credited.action === "approve"
+              ? "approved"
+              : "rejected"
+            : "pending";
+      if (
+        letterMustStayDraft(decision.payload.requiresSignOff === true, status) &&
+        caseFile.demand
+      ) {
+        caseFile = withDraftWarning(caseFile, status);
       }
     }
     return viewFromRecords(claimId, asOf, records, chain, caseFile);

@@ -16,8 +16,11 @@ import { runCase } from "../lib/engine";
 import { getAsOf } from "../lib/format";
 import type { CaseFile, Claim, FactOverlay, Signals } from "../lib/types";
 import { requireRole } from "./auth";
+import { letterMustStayDraft, withDraftWarning } from "./draft";
+import { creditedSignOff, type RecordedSignOff } from "./signers";
 import type { ChainReport, EvidenceRecord } from "./store";
 import { releaseBlockedBySupervisor, runSupervisor, type SupervisorCheck } from "./supervisor";
+import type { TrustActor } from "./types";
 import {
   TrustRefusal,
   type ClaimTrustView,
@@ -219,7 +222,26 @@ export function viewFromReplay(
   const status = text(replay.document_status);
   const signOffStatus = signOffStatusOf(status);
   const humans = list(replay.human_decisions);
-  const signed = humans.filter((h) => h.status === "decided").at(-1);
+  const recorded: RecordedSignOff[] = humans
+    .filter((h) => h.status === "decided")
+    .map((h, index) => {
+      const name = String(h.decided_by ?? h.assigned_to ?? "Reviewer");
+      const deskRole = String(h.assigned_to ?? "reviewer");
+      const actor: TrustActor = {
+        id: name,
+        name,
+        role: "reviewer",
+        deskRole,
+      };
+      return {
+        actor,
+        action: h.decision === "rejected" ? "reject" : "approve",
+        rationale: text(h.rationale),
+        signedAt: text(h.decided_at) ?? "",
+        seq: index,
+      };
+    });
+  const credited = creditedSignOff(recorded);
   const reasons = humans.flatMap((h) =>
     list(h.reasons).map((r) => `${String(h.assigned_to)}: ${String(r.item ?? r.rule_id ?? r.category)}${r.reason ? ` (${String(r.reason)})` : ""}.`),
   );
@@ -255,9 +277,10 @@ export function viewFromReplay(
     signOffReasons: reasons,
     signOffStatus,
     builtBy: { id: String(actor.user_id ?? "desk"), name: String(actor.name ?? "Recovery Desk"), role: "examiner" },
-    signedBy: signed ? { id: "engine-reviewer", name: String(signed.decided_by), role: "reviewer" } : null,
-    signedAt: signed ? text(signed.decided_at) : null,
-    rationale: signed ? text(signed.rationale) : null,
+    signedBy: credited?.actor ?? null,
+    signedAt: credited?.signedAt || null,
+    rationale: credited?.rationale ?? null,
+    signers: recorded.map((item) => item.actor),
     final: signOffStatus !== "pending",
     createdAt: decided.createdAt,
     ai,
@@ -265,18 +288,8 @@ export function viewFromReplay(
   return { claimId, asOf, caseFile, latest, records, chain, mode: "engine" };
 }
 
-function draftOnly(caseFile: CaseFile): CaseFile {
-  if (!caseFile.demand) return caseFile;
-  return {
-    ...caseFile,
-    demand: {
-      ...caseFile.demand,
-      paragraphs: [
-        "DRAFT. Do not send. This release is waiting on reviewer sign-off in the compliance engine.",
-        ...caseFile.demand.paragraphs.slice(1),
-      ],
-    },
-  };
+function draftOnly(caseFile: CaseFile, status: "pending" | "rejected" = "pending"): CaseFile {
+  return withDraftWarning(caseFile, status, true);
 }
 
 export class EngineTrustLayer implements TrustLayer {
@@ -309,16 +322,23 @@ export class EngineTrustLayer implements TrustLayer {
     return body;
   }
 
-  private caseFileFor(claimId: string, asOf: string, pending: boolean): CaseFile | null {
-    const base = getClaim(claimId);
+  private caseFileFor(
+    claimId: string,
+    asOf: string,
+    status: "not_required" | "pending" | "approved" | "rejected",
+    requiresSignOff: boolean,
+  ): CaseFile | null {
+    const base = getClaim(claimId, asOf);
     if (!base) return null;
     const caseFile = runCase(applyOverlay(base, this.overlays.get(claimId)), asOf);
-    return pending ? draftOnly(caseFile) : caseFile;
+    return letterMustStayDraft(requiresSignOff, status)
+      ? draftOnly(caseFile, status === "rejected" ? "rejected" : "pending")
+      : caseFile;
   }
 
   async decide(request: DecideRequest): Promise<DecideResponse> {
     requireRole(request.actor, "examiner");
-    const base = getClaim(request.claimId);
+    const base = getClaim(request.claimId, request.asOf);
     if (!base) throw new TrustRefusal(404, "That claim is not on this book.");
     if (request.overlay) this.overlays.set(base.id, { ...this.overlays.get(base.id), ...request.overlay });
     const claim = applyOverlay(base, this.overlays.get(base.id));
@@ -332,12 +352,16 @@ export class EngineTrustLayer implements TrustLayer {
       body: JSON.stringify({ claim_id: claim.id, notes: notesFor(claim), desk: proposalFor(claim, desk) }),
     });
     const trust = await this.getClaimTrust(claim.id, request.asOf);
-    const caseFile = trust.latest?.signOffStatus === "pending" ? draftOnly(desk) : desk;
+    const status = trust.latest?.signOffStatus ?? "pending";
+    const requires = trust.latest?.requiresSignOff === true || status === "pending";
+    const caseFile = letterMustStayDraft(requires, status)
+      ? draftOnly(desk, status === "rejected" ? "rejected" : "pending")
+      : desk;
     return { caseFile, trust: { ...trust, caseFile } };
   }
 
   async getClaimTrust(claimId: string, asOf: string): Promise<ClaimTrustView> {
-    if (!getClaim(claimId)) throw new TrustRefusal(404, "That claim is not on this book.");
+    if (!getClaim(claimId, asOf)) throw new TrustRefusal(404, "That claim is not on this book.");
     let latest: Json;
     try {
       latest = await this.call(`/claims/${encodeURIComponent(claimId)}/latest`);
@@ -360,8 +384,15 @@ export class EngineTrustLayer implements TrustLayer {
       firstBadSeq: null,
       problem: replay.evidence_valid === true ? null : "the engine's replay found a broken or edited entry",
     };
-    const pending = signOffStatusOf(text(replay.document_status)) === "pending";
-    return viewFromReplay(claimId, asOf, replay, chain, this.caseFileFor(claimId, asOf, pending));
+    const status = signOffStatusOf(text(replay.document_status));
+    const requiresSignOff = status !== "not_required";
+    return viewFromReplay(
+      claimId,
+      asOf,
+      replay,
+      chain,
+      this.caseFileFor(claimId, asOf, status, requiresSignOff),
+    );
   }
 
   async signOff(request: SignOffRequest): Promise<SignOffResponse> {

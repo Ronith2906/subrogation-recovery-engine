@@ -7,7 +7,7 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
-    const actor = actorFromRequest(request);
+    const actor = await actorFromRequest(request);
     const body = await readJson(request);
     const { layer, browserLog } = await trustRequestWithLog(body);
     const action = body.action;
