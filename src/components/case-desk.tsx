@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, Copy, Minus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { decisionInk, decisionRail } from "@/components/decision-style";
+import { LetterPanel } from "@/components/letter-panel";
 import { TrustPanel } from "@/components/trust-panel";
 import { DEMO_CARRIER, DEMO_POLICY } from "@/lib/claims";
 import { decisionLabel, longDate, money, score } from "@/lib/format";
@@ -23,11 +24,15 @@ export function CaseDesk({
   asOf,
   booked,
   claim: base,
+  pilot = false,
+  documents = [],
 }: {
   id: string;
   asOf: string;
   booked: CaseFile;
   claim: Claim;
+  pilot?: boolean;
+  documents?: { filename: string }[];
 }) {
   const [overlay, setOverlay] = useState<FactOverlay>({});
   const [built, setBuilt] = useState(false);
@@ -92,7 +97,7 @@ export function CaseDesk({
       }>(
         `/api/trust/claims/${id}/decide`,
         { overlay: nextOverlay },
-        { authorization: "Bearer demo-examiner" },
+        pilot ? {} : { authorization: "Bearer demo-examiner" },
       );
       if (!ok || !body.caseFile || !body.trust) {
         setDeskError(body.error ?? "The desk could not score this file.");
@@ -233,6 +238,18 @@ export function CaseDesk({
             <Fact term="Adverse party" value={claim.adverseName ?? "None named"} />
             <Fact term="Adverse carrier" value={claim.adverseCarrier ?? "Not on file"} />
           </dl>
+          {documents.length > 0 && (
+            <>
+              <h3 className="mt-5 border-t border-border pt-4 text-sm font-medium">
+                Uploaded documents
+              </h3>
+              <ul className="mt-3 space-y-1 text-sm text-muted-foreground">
+                {documents.map((document) => (
+                  <li key={document.filename}>{document.filename}</li>
+                ))}
+              </ul>
+            </>
+          )}
           <h3 className="mt-5 border-t border-border pt-4 text-sm font-medium">
             Evidence on the file
           </h3>
@@ -438,10 +455,23 @@ export function CaseDesk({
         <TrustPanel
           claimId={id}
           trust={trust}
+          pilot={pilot}
           onChanged={(next) => {
             setTrust(next);
             if (next.caseFile) setServerFile(next.caseFile);
           }}
+        />
+      )}
+
+      {pilot && (
+        <LetterPanel
+          claimId={id}
+          ready={Boolean(
+            trust?.latest &&
+              trust.latest.decision === "release" &&
+              trust.latest.final &&
+              trust.latest.signOffStatus !== "rejected",
+          )}
         />
       )}
 

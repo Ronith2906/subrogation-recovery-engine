@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { asOfLabel, getAsOf } from "@/lib/format";
+import { pilotMode } from "@/lib/mode";
 
 export function AsOfStamp() {
   return (
@@ -16,7 +17,7 @@ async function AsOfStampReady() {
   await connection();
   return (
     <p className="text-xs text-muted-foreground">
-      Sample book, scored as of{" "}
+      {pilotMode() ? "Pilot book" : "Sample book"}, scored as of{" "}
       <span className="figures font-medium text-foreground">
         {asOfLabel(getAsOf())}
       </span>

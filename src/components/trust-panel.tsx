@@ -19,10 +19,12 @@ export function TrustPanel({
   claimId,
   trust,
   onChanged,
+  pilot = false,
 }: {
   claimId: string;
   trust: ClaimTrustView | null;
   onChanged: (trust: ClaimTrustView) => void;
+  pilot?: boolean;
 }) {
   const [token, setToken] = useState("demo-reviewer");
   const [rationale, setRationale] = useState("Reviewed the hashed decision record.");
@@ -41,7 +43,7 @@ export function TrustPanel({
       const { ok, body } = await trustCall<{ trust?: ClaimTrustView }>(
         `/api/trust/claims/${claimId}/sign-off`,
         { action, decisionHash: latest.decisionHash, rationale },
-        { authorization: `Bearer ${token}` },
+        pilot ? {} : { authorization: `Bearer ${token}` },
       );
       if (!ok || !body.trust) {
         setError(body.error ?? "Sign-off failed.");
@@ -149,22 +151,24 @@ export function TrustPanel({
                 Your sign-off is tied to this exact record. If the file changes,
                 the desk writes a new record and asks again.
               </p>
-              <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,16rem)_1fr]">
-                <label className="block text-sm font-medium">
-                  {engine ? "Your compliance engine token" : "Reviewer token"}
-                  <input
-                    className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
-                    type={engine ? "password" : "text"}
-                    autoComplete="off"
-                    value={engine && token === "demo-reviewer" ? "" : token}
-                    onChange={(event) => setToken(event.target.value)}
-                  />
-                  {!engine && (
-                    <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                      The demo reviewer token is demo-reviewer.
-                    </span>
-                  )}
-                </label>
+              <div className={`mt-4 grid gap-4 ${pilot ? "" : "sm:grid-cols-[minmax(0,16rem)_1fr]"}`}>
+                {!pilot && (
+                  <label className="block text-sm font-medium">
+                    {engine ? "Your compliance engine token" : "Reviewer token"}
+                    <input
+                      className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
+                      type={engine ? "password" : "text"}
+                      autoComplete="off"
+                      value={engine && token === "demo-reviewer" ? "" : token}
+                      onChange={(event) => setToken(event.target.value)}
+                    />
+                    {!engine && (
+                      <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                        The demo reviewer token is demo-reviewer.
+                      </span>
+                    )}
+                  </label>
+                )}
                 <label className="block text-sm font-medium">
                   Why you are signing
                   <textarea

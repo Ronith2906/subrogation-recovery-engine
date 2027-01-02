@@ -35,7 +35,15 @@ function headline(total: number, ready: number): string {
   return `${lead} ${countWord(ready)} of them can still be mailed.`;
 }
 
-export function Book({ files: book, summary }: { files: CaseFile[]; summary: Summary }) {
+export function Book({
+  files: book,
+  summary,
+  pilot = false,
+}: {
+  files: CaseFile[];
+  summary: Summary;
+  pilot?: boolean;
+}) {
   const paidBy = (decision: Decision) =>
     book
       .filter((file) => file.decision === decision)
@@ -119,6 +127,7 @@ export function Book({ files: book, summary }: { files: CaseFile[]; summary: Sum
         </dl>
       </section>
 
+      {!pilot && (
       <details className="group mt-10 rounded-md border border-border bg-card px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">
           Walk this book in three minutes
@@ -133,6 +142,7 @@ export function Book({ files: book, summary }: { files: CaseFile[]; summary: Sum
           </li>
         </ol>
       </details>
+      )}
 
       <div className="mt-10 flex items-end justify-between gap-4 border-b border-border pb-3">
         <h2 className="condensed text-2xl font-semibold tracking-tight">The files</h2>
