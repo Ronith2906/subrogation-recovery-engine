@@ -1,5 +1,7 @@
 import { connection } from "next/server";
 import { getAsOf } from "../lib/format";
+import { pilotMode } from "../lib/mode";
+import { deskLayer } from "../pilot/context";
 import { actorFromToken, bearerToken } from "./auth";
 import { BrowserLogRefusal, browserLayer, browserLogEnabled } from "./browser";
 import { getTrustLayer } from "./local";
@@ -11,6 +13,10 @@ export async function trustRequest(): Promise<{
   layer: ReturnType<typeof getTrustLayer>;
 }> {
   await connection();
+  if (pilotMode()) {
+    const desk = await deskLayer();
+    return { asOf: desk.asOf, layer: desk.layer as ReturnType<typeof getTrustLayer> };
+  }
   return { asOf: getAsOf(), layer: getTrustLayer() };
 }
 
@@ -25,6 +31,10 @@ export async function trustRequestWithLog(body: Record<string, unknown>): Promis
 }> {
   await connection();
   const asOf = getAsOf();
+  if (pilotMode()) {
+    const desk = await deskLayer();
+    return { asOf, layer: desk.layer, browserLog: () => undefined };
+  }
   if (!browserLogEnabled()) {
     return { asOf, layer: getTrustLayer(), browserLog: () => undefined };
   }
@@ -32,7 +42,12 @@ export async function trustRequestWithLog(body: Record<string, unknown>): Promis
   return { asOf, layer, browserLog: () => store.snapshot() };
 }
 
-export function actorFromRequest(request: Request): TrustActor {
+export async function actorFromRequest(request: Request): Promise<TrustActor> {
+  if (pilotMode()) {
+    const desk = await deskLayer(request);
+    if (!desk.actor) throw new TrustRefusal(401, "Sign in to open this organization's desk.");
+    return desk.actor;
+  }
   return actorFromToken(bearerToken(request.headers.get("authorization")));
 }
 

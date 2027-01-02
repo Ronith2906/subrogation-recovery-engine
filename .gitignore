@@ -43,3 +43,6 @@ next-env.d.ts
 # live evidence chain (local demo log; do not commit)
 /data/evidence.jsonl
 /data/*.jsonl
+/data/*.db
+/data/*.db-*
+/data/uploads/

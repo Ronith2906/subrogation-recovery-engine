@@ -160,12 +160,17 @@ function viewFromRecords(
   return { claimId, asOf, caseFile, latest, records, chain, mode: "local" };
 }
 
+export type ClaimLookup = (id: string, asOf: string) => Claim | undefined;
+
 export class LocalTrustLayer implements TrustLayer {
-  constructor(private readonly store: EvidenceStore = getEvidenceStore()) {}
+  constructor(
+    private readonly store: EvidenceStore = getEvidenceStore(),
+    private readonly lookup: ClaimLookup = getClaim,
+  ) {}
 
   async decide(request: DecideRequest): Promise<DecideResponse> {
     requireRole(request.actor, "examiner");
-    const base = getClaim(request.claimId, request.asOf);
+    const base = this.lookup(request.claimId, request.asOf);
     if (!base) throw new TrustRefusal(404, "That claim is not on this book.");
 
     const claim = applyOverlay(base, request.overlay);
@@ -216,7 +221,7 @@ export class LocalTrustLayer implements TrustLayer {
   }
 
   async getClaimTrust(claimId: string, asOf: string): Promise<ClaimTrustView> {
-    const base = getClaim(claimId, asOf);
+    const base = this.lookup(claimId, asOf);
     if (!base) throw new TrustRefusal(404, "That claim is not on this book.");
     const records = await this.store.entriesFor(claimId);
     const chain = await this.store.inspect();
