@@ -6,9 +6,9 @@ import { ArrowLeft, Check, Copy, Minus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { decisionInk, decisionRail } from "@/components/decision-style";
 import { TrustPanel } from "@/components/trust-panel";
-import { DEMO_CARRIER, DEMO_POLICY, getClaim } from "@/lib/claims";
+import { DEMO_CARRIER, DEMO_POLICY } from "@/lib/claims";
 import { decisionLabel, longDate, money, score } from "@/lib/format";
-import type { CaseFile, FactOverlay } from "@/lib/types";
+import type { CaseFile, Claim, FactOverlay } from "@/lib/types";
 import type { ClaimTrustView } from "@/trust/types";
 import { trustCall } from "@/lib/browser-log";
 
@@ -22,12 +22,13 @@ export function CaseDesk({
   id,
   asOf,
   booked,
+  claim: base,
 }: {
   id: string;
   asOf: string;
   booked: CaseFile;
+  claim: Claim;
 }) {
-  const base = getClaim(id);
   const [overlay, setOverlay] = useState<FactOverlay>({});
   const [built, setBuilt] = useState(false);
   const [step, setStep] = useState(0);

@@ -31,13 +31,13 @@ export default function ClaimPage({
 
 async function ClaimFile({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const claim = getClaim(id);
-  if (!claim) notFound();
   await connection();
   const asOf = getAsOf();
+  const claim = getClaim(id, asOf);
+  if (!claim) notFound();
   return (
     <Shell>
-      <CaseDesk id={id} asOf={asOf} booked={runCase(claim, asOf)} />
+      <CaseDesk id={id} asOf={asOf} booked={runCase(claim, asOf)} claim={claim} />
     </Shell>
   );
 }

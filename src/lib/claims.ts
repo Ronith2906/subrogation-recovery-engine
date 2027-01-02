@@ -1,3 +1,4 @@
+import { DEMO_AS_OF, getAsOf, parseIsoDate } from "./format";
 import type { Claim } from "./types";
 
 export const DEMO_CARRIER = "Northline Indemnity";
@@ -230,6 +231,34 @@ export const claims: Claim[] = [
   },
 ];
 
-export function getClaim(id: string): Claim | undefined {
-  return claims.find((claim) => claim.id === id);
+function utcNoon(iso: string): number {
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return Number.NaN;
+  return Date.UTC(parsed.year, parsed.month - 1, parsed.day, 12);
+}
+
+function addUtcDays(iso: string, days: number): string {
+  return new Date(utcNoon(iso) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((utcNoon(to) - utcNoon(from)) / 86_400_000);
+}
+
+/**
+ * Sample files dated against the November 17, 2026 demo clock. Shift every
+ * date of loss by the same number of days so the desk story stays the same
+ * on today's clock, the demo clock, or a pinned `RECOVERY_DESK_AS_OF`.
+ */
+export function claimsForClock(asOf = getAsOf()): Claim[] {
+  const shift = daysBetween(DEMO_AS_OF, asOf);
+  if (!Number.isFinite(shift) || shift === 0) return claims;
+  return claims.map((claim) => ({
+    ...claim,
+    lossDate: addUtcDays(claim.lossDate, shift),
+  }));
+}
+
+export function getClaim(id: string, asOf = getAsOf()): Claim | undefined {
+  return claimsForClock(asOf).find((claim) => claim.id === id);
 }

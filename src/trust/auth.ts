@@ -35,9 +35,10 @@ export function actorFromToken(token: string | null | undefined): TrustActor {
 }
 
 export function requireRole(actor: TrustActor, role: TrustRole): void {
-  if (actor.role !== role) {
-    throw new TrustRefusal(403, `This action needs the ${role} role.`);
-  }
+  if (actor.role === role) return;
+  if (role === "reviewer" && actor.role === "admin") return;
+  if (role === "examiner" && actor.role === "admin") return;
+  throw new TrustRefusal(403, `This action needs the ${role} role.`);
 }
 
 export function bearerToken(header: string | null): string | null {

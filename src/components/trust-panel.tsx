@@ -107,10 +107,12 @@ export function TrustPanel({
                       : "Waiting on a reviewer"
                 }
                 detail={
-                  latest.signedBy && latest.rationale
-                    ? `\u201c${latest.rationale}\u201d`
-                    : latest.signOffReasons.map(plainReason).join(" ") ||
-                      "The rule does not ask for a second person."
+                  latest.signers && latest.signers.length > 1
+                    ? `Signed by ${latest.signers.map((signer) => signer.name).join(", ")}. Credited to ${latest.signedBy?.name ?? "the last approver"}.`
+                    : latest.signedBy && latest.rationale
+                      ? `\u201c${latest.rationale}\u201d`
+                      : latest.signOffReasons.map(plainReason).join(" ") ||
+                        "The rule does not ask for a second person."
                 }
               />
               <FlowStep
@@ -394,5 +396,7 @@ function plainReason(reason: string): string {
 }
 
 function roleLabel(role: TrustActor["role"]): string {
-  return role === "examiner" ? "The examiner" : "The reviewer";
+  if (role === "examiner") return "The examiner";
+  if (role === "admin") return "The admin";
+  return "The reviewer";
 }
